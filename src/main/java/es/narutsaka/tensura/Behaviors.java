@@ -29,15 +29,27 @@ public class Behaviors {
     static final Map<UUID,String> mathAnswer=new HashMap<>();
     static final Map<UUID,SimpleContainer> storages=new HashMap<>();
     static final Map<UUID,UUID> controlled=new HashMap<>();
+    static final Map<UUID,String> nukeNames=new HashMap<>();
 
     public static void toggle(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,boolean on){
         switch(s.id){
             case "neren","iraklis" -> setFlight(e,on);
             case "michael" -> attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"michael_speed",on?7.0:0,
                     net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            case "bin" -> { if(on) NarutsakaSkill.msg(e,"Bin: piel-armadura activa sin armadura (60)"); }
+            case "bin" -> { applyBinArmor(e,on);
+                NarutsakaSkill.msg(e,on?"Bin: piel-armadura +60 (sin armadura puesta)":"Bin: piel-armadura desactivada"); }
+            case "iraklis" -> { attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",on?30:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
+                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS,"iraklis_tough",on?15:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); }
             default -> {}
         }
+    }
+    static void applyBinArmor(LivingEntity e,boolean on){
+        boolean noArmor=e.getItemBySlot(EquipmentSlot.HEAD).isEmpty()&&e.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+            &&e.getItemBySlot(EquipmentSlot.LEGS).isEmpty()&&e.getItemBySlot(EquipmentSlot.FEET).isEmpty();
+        attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"bin_skin",on&&noArmor?60:0,
+            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
+        attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS,"bin_tough",on&&noArmor?30:0,
+            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
     }
     static void setFlight(LivingEntity e,boolean on){
         if(e instanceof Player p){ p.getAbilities().mayfly=on||p.isCreative(); if(!on) p.getAbilities().flying=false; p.onUpdateAbilities(); }
@@ -47,7 +59,7 @@ public class Behaviors {
         var in=e.getAttribute(a); if(in==null) return;
         var id=ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,name);
         in.removeModifier(id);
-        if(v!=0) in.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(id,v,op));
+        if(v!=0) in.addOrReplacePermanentModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(id,v,op));
     }
     public static void tick(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e){
         if(e.tickCount%20!=0) return;
@@ -62,17 +74,16 @@ public class Behaviors {
             case "kurt" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,40,4,false,false)); } }
             case "james" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING,40,0,false,false));
                 NarutsakaSkill.around(e,3).forEach(t->t.addEffect(new MobEffectInstance(MobEffects.POISON,60,1))); } }
-            case "iraklis" -> { if(on){ e.removeAllEffects();
+            case "iraklis" -> { if(on){ e.getActiveEffects().stream()
+                    .filter(x->x.getEffect().value().getCategory()==MobEffectCategory.HARMFUL).toList()
+                    .forEach(x->e.removeEffect(x.getEffect()));
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",30,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"iraklis_speed",0.33,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
                 setFlight(e,true);
                 if(e.isInWater()||e.isInLava()) e.setDeltaMovement(e.getDeltaMovement().x,0.08,e.getDeltaMovement().z);
             } else { attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"iraklis_speed",0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL); } }
-            case "bin" -> { boolean noArmor=e.getItemBySlot(EquipmentSlot.HEAD).isEmpty()&&e.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
-                    &&e.getItemBySlot(EquipmentSlot.LEGS).isEmpty()&&e.getItemBySlot(EquipmentSlot.FEET).isEmpty();
-                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"bin_skin",on&&noArmor?60:0,
-                    net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); }
+            case "bin" -> applyBinArmor(e,on);
             case "sura" -> { /* gas pasivo en press */ }
             default -> {}
         }
@@ -95,9 +106,19 @@ public class Behaviors {
     static void checkNuke(LivingEntity owner){
         long now=owner.level().getGameTime();
         nukeMarks.entrySet().removeIf(en->{
-            if(en.getValue()>now) return false;
             Entity t=((ServerLevel)owner.level()).getEntity(en.getKey());
+            if(en.getValue()>now){
+                if(t instanceof LivingEntity le){ long secs=(en.getValue()-now)/20;
+                    le.setCustomName(net.minecraft.network.chat.Component.literal(
+                        "\u2622 "+(secs/60)+":"+String.format("%02d",secs%60)));
+                    le.setCustomNameVisible(true); le.setGlowingTag(true);
+                    if(secs<=10) particles(le,ParticleTypes.FLAME,10,0.5);
+                    NarutsakaSkill.msg(owner,"Nuke: "+le.getName().getString()+" explota en "+secs+"s");
+                }
+                return false;
+            }
             if(t!=null) owner.level().explode(owner,t.getX(),t.getY(),t.getZ(),6,Level.ExplosionInteraction.MOB);
+            nukeNames.remove(en.getKey());
             return true;
         });
     }
@@ -152,7 +173,7 @@ public class Behaviors {
                 p.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "Nikola: vuelo activado. Comandos: escribe en chat !tp x y z | !summon <entidad> | !give <item>"),false); } }
             case "francisco" -> {
-                if(mode==1){ int n=0; for(LivingEntity a:NarutsakaSkill.around(e,16)) if(a instanceof Animal){
+                if(mode==1){ int n=0; for(LivingEntity a:NarutsakaSkill.around(e,16)) if(a instanceof Animal||a instanceof net.minecraft.world.entity.animal.WaterAnimal||a instanceof net.minecraft.world.entity.npc.Villager){
                     bovified.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(a.getUUID());
                     attr(a,net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE,"bovify",a.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)*40,
                         net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); n++; }
@@ -227,7 +248,10 @@ public class Behaviors {
             }
             case "nuke" -> {
                 if(mode==1){ if(t!=null){ nukeMarks.put(t.getUUID(),e.level().getGameTime()+6000);
-                    NarutsakaSkill.msg(e,"Contador 5 min puesto"); } }
+                    nukeNames.put(t.getUUID(),t.getName().getString());
+                    t.setCustomName(net.minecraft.network.chat.Component.literal("\u2622 5:00"));
+                    t.setCustomNameVisible(true); t.setGlowingTag(true);
+                    NarutsakaSkill.msg(e,"Contador 5 min puesto sobre "+t.getName().getString()); } }
                 else { nukeMarks.keySet().forEach(u->{ Entity x=((ServerLevel)e.level()).getEntity(u);
                     if(x!=null) e.level().explode(e,x.getX(),x.getY(),x.getZ(),6,Level.ExplosionInteraction.MOB); });
                     nukeMarks.clear(); }
@@ -255,6 +279,10 @@ public class Behaviors {
                 if(mode==1) e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,4));
                 else if(t!=null) t.hurt(e.damageSources().magic(),90);
             }
+            case "tsuki" -> { adapt(e); particles(e,ParticleTypes.ENCHANT,60,1);
+                NarutsakaSkill.msg(e,"Adaptación: mastery subiendo con los golpes"); }
+            case "kurt" -> { e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,4));
+                particles(e,ParticleTypes.CRIT,40,1); NarutsakaSkill.msg(e,"Kurt: resistencia y espinas X"); }
             default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
         }
     }
