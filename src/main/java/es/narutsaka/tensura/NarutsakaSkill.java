@@ -61,10 +61,11 @@ public class NarutsakaSkill extends Skill {
         return (mode>=0&&mode<costs.length)?costs[mode]:0;
     }
     /** Comprueba y cobra magiculas del modo. Costes adaptados a uniques existentes (cientos a miles). */
+    @Override public double getAuraCost(LivingEntity e,ManasSkillInstance i,int mode){ return 0; }
     public boolean pay(LivingEntity e,ManasSkillInstance i,int mode){
         double c=getMagiculeCost(e,i,mode-1);
         if(c<=0) return true;
-        if(EnergyHelper.isOutOfEnergy(e,c,0)) { msg(e,"Sin magiculas suficientes ("+(int)c+")"); return false; }
+        if(EnergyHelper.isOutOfEnergy(e,0,c)) { msg(e,"Sin magiculas suficientes ("+(int)c+")"); return false; }
         EnergyHelper.drainEnergy(e,e,c,false,EnergyHelper.DrainType.MAGICULE,EnergyHelper.GainType.NONE);
         return true;
     }
