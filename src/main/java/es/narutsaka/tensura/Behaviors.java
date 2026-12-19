@@ -1,0 +1,305 @@
+package es.narutsaka.tensura;
+import io.github.manasmods.manascore.skill.api.*;
+import io.github.manasmods.tensura.util.EnergyHelper;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.*;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import java.util.*;
+/** Comportamientos. Aproximaciones jugables documentadas en README. */
+public class Behaviors {
+    static final Random R=new Random();
+    // estado en memoria (se pierde al reiniciar servidor, documentado)
+    static final Map<UUID,List<UUID>> clones=new HashMap<>(), bovified=new HashMap<>();
+    static final Map<UUID,Long> nukeMarks=new HashMap<>(), cerberoUntil=new HashMap<>();
+    static final Map<UUID,String> mathAnswer=new HashMap<>();
+    static final Map<UUID,SimpleContainer> storages=new HashMap<>();
+    static final Map<UUID,UUID> controlled=new HashMap<>();
+
+    public static void toggle(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,boolean on){
+        switch(s.id){
+            case "neren","iraklis" -> setFlight(e,on);
+            case "michael" -> attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"michael_speed",on?7.0:0,
+                    net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+            case "bin" -> { if(on) NarutsakaSkill.msg(e,"Bin: piel-armadura activa sin armadura (60)"); }
+            default -> {}
+        }
+    }
+    static void setFlight(LivingEntity e,boolean on){
+        if(e instanceof Player p){ p.getAbilities().mayfly=on||p.isCreative(); if(!on) p.getAbilities().flying=false; p.onUpdateAbilities(); }
+    }
+    static void attr(LivingEntity e,net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> a,String name,double v,
+                     net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation op){
+        var in=e.getAttribute(a); if(in==null) return;
+        var id=ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,name);
+        in.removeModifier(id);
+        if(v!=0) in.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(id,v,op));
+    }
+    public static void tick(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e){
+        if(e.tickCount%20!=0) return;
+        boolean on=i.isToggled();
+        switch(s.id){
+            case "neren" -> { setFlight(e,true);
+                if(on){ BlockPos p=e.blockPosition().below();
+                    if(e.level().getBlockState(p).isAir()||e.level().getBlockState(p).is(Blocks.WATER))
+                        e.level().setBlockAndUpdate(p,Blocks.FROSTED_ICE.defaultBlockState()); } }
+            case "honekushi" -> { if(on) e.heal(2); }
+            case "tsuki" -> { if(on) adapt(e); }
+            case "kurt" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,40,4,false,false)); } }
+            case "james" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING,40,0,false,false));
+                NarutsakaSkill.around(e,3).forEach(t->t.addEffect(new MobEffectInstance(MobEffects.POISON,60,1))); } }
+            case "iraklis" -> { if(on){ e.removeAllEffects();
+                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",30,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
+                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"iraklis_speed",0.33,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+                setFlight(e,true);
+                if(e.isInWater()||e.isInLava()) e.setDeltaMovement(e.getDeltaMovement().x,0.08,e.getDeltaMovement().z);
+            } else { attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
+                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"iraklis_speed",0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL); } }
+            case "bin" -> { boolean noArmor=e.getItemBySlot(EquipmentSlot.HEAD).isEmpty()&&e.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+                    &&e.getItemBySlot(EquipmentSlot.LEGS).isEmpty()&&e.getItemBySlot(EquipmentSlot.FEET).isEmpty();
+                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"bin_skin",on&&noArmor?60:0,
+                    net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); }
+            case "sura" -> { /* gas pasivo en press */ }
+            default -> {}
+        }
+        // marcas Nuke
+        if(s.id.equals("nuke")) checkNuke(e);
+        if(s.id.equals("iraklis")&&cerberoUntil.getOrDefault(e.getUUID(),0L)<e.level().getGameTime()
+                &&cerberoUntil.containsKey(e.getUUID())){
+            cerberoUntil.remove(e.getUUID());
+            e.addEffect(new MobEffectInstance(MobEffects.WEAKNESS,600,9));
+            e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,600,4));
+            NarutsakaSkill.msg(e,"Cerbero terminó: fatiga X");
+        }
+    }
+    static void adapt(LivingEntity e){
+        // 1% por golpe se aplica en Events; aquí mastery pasiva lenta
+        SkillAPI.getSkillsFrom(e).getLearnedSkills().forEach(inst->{
+            if(inst.getMastery()<1000) inst.addMasteryPoint(e,0.01);
+        });
+    }
+    static void checkNuke(LivingEntity owner){
+        long now=owner.level().getGameTime();
+        nukeMarks.entrySet().removeIf(en->{
+            if(en.getValue()>now) return false;
+            Entity t=((ServerLevel)owner.level()).getEntity(en.getKey());
+            if(t!=null) owner.level().explode(owner,t.getX(),t.getY(),t.getZ(),6,Level.ExplosionInteraction.MOB);
+            return true;
+        });
+    }
+    public static void press(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,int mode){
+        if(mode<1) mode=1;
+        if(!s.pay(e,i,mode)) return;
+        s.addMasteryPoint(i,e);
+        LivingEntity t=NarutsakaSkill.target(e,32);
+        switch(s.id){
+            case "neren" -> {
+                if(mode==1){ // clon: zombie aliado con tu nombre
+                    var z=new net.minecraft.world.entity.monster.Zombie(e.level());
+                    z.moveTo(e.getX()+1,e.getY(),e.getZ()); z.setCustomName(e.getName());
+                    z.setPersistenceRequired(); e.level().addFreshEntity(z);
+                    clones.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(z.getUUID());
+                } else if(mode==2){ // cambio de cuerpo con clon
+                    List<UUID> list=clones.getOrDefault(e.getUUID(),List.of());
+                    for(UUID u:list){ Entity c=((ServerLevel)e.level()).getEntity(u);
+                        if(c!=null){ Vec3 a=e.position(),b=c.position(); e.teleportTo(b.x,b.y,b.z); c.teleportTo(a.x,a.y,a.z); break; } }
+                } else if(e instanceof ServerPlayer p){ // storage 540 (10 páginas de 54, ver README)
+                    SimpleContainer c=storages.computeIfAbsent(p.getUUID(),k->new SimpleContainer(540));
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id,inv,pl)->
+                        net.minecraft.world.inventory.ChestMenu.sixRows(id,inv,new PageContainer(c,0)),
+                        net.minecraft.network.chat.Component.literal("Interdimensional Storage 540")));
+                }
+            }
+            case "nishio" -> { if(t!=null) stealToDisc(e,t); else NarutsakaSkill.msg(e,"Apunta a un mob con skills"); }
+            case "honekushi" -> {
+                if(mode==1&&e instanceof Player p){ ItemStack bone=new ItemStack(Items.BONE_LANCE.get());
+                    bone.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Lanza de huesos (350)"));
+                    p.getInventory().add(bone); }
+                else if(t!=null) t.heal(t.getMaxHealth());
+            }
+            case "sura" -> {
+                if(mode==1){ e.setDeltaMovement(e.getLookAngle().scale(1.2).add(0,0.4,0));
+                    gasCloud(e,false); }
+                else { gasCloud(e,true);
+                    if(t!=null){ t.setRemainingFireTicks(100); t.hurt(e.damageSources().onFire(),12); } }
+            }
+            case "nikola" -> { if(e instanceof Player p){ setFlight(e,true);
+                p.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "Nikola: vuelo activado. Comandos: escribe en chat !tp x y z | !summon <entidad> | !give <item>"),false); } }
+            case "francisco" -> {
+                if(mode==1){ int n=0; for(LivingEntity a:NarutsakaSkill.around(e,16)) if(a instanceof Animal){
+                    bovified.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(a.getUUID());
+                    attr(a,net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE,"bovify",a.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)*40,
+                        net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); n++; }
+                    NarutsakaSkill.msg(e,"Bovificados: "+n); }
+                else if(t!=null){ for(UUID u:bovified.getOrDefault(e.getUUID(),List.of())){
+                    Entity a=((ServerLevel)e.level()).getEntity(u);
+                    if(a instanceof Mob m){ m.setTarget(t); m.setDeltaMovement(t.position().subtract(m.position()).normalize().scale(1.2)); } } }
+            }
+            case "uraume" -> {
+                if(mode==1){ if(t!=null){ t.hurt(e.damageSources().drown(),10); t.setDeltaMovement(e.getLookAngle().scale(1.5)); } }
+                else if(mode==2){ if(t!=null){ t.hurt(e.damageSources().freeze(),18); t.setTicksFrozen(200); } }
+                else if(mode==3){ for(int k=0;k<40;k++){ var arrow=new Arrow(e.level(),e,e.getMainHandItem(),null);
+                    arrow.moveTo(e.getX()+(R.nextDouble()-0.5)*16,e.getY()+12,e.getZ()+(R.nextDouble()-0.5)*16);
+                    arrow.setDeltaMovement(0,-1.5,0); arrow.setBaseDamage(8); e.level().addFreshEntity(arrow); } }
+                else { var pos=NarutsakaSkill.blockTarget(e,20).getBlockPos();
+                    for(int x=-2;x<=2;x++)for(int y=0;y<=3;y++)for(int z=-2;z<=2;z++)
+                        if(x*x+z*z<=5) e.level().setBlockAndUpdate(pos.offset(x,y,z),Blocks.PACKED_ICE.defaultBlockState());
+                    NarutsakaSkill.msg(e,"Bola de hielo: si Sura la ataca explota (diámetro 15)"); }
+            }
+            case "iraklis" -> {
+                switch(mode){
+                    case 1 -> { e.addEffect(new MobEffectInstance(MobEffects.REGENERATION,400,3));
+                        var d=new net.minecraft.world.entity.boss.enderdragon.EnderDragon(EntityType.ENDER_DRAGON,e.level());
+                        d.moveTo(e.getX(),e.getY()+5,e.getZ()); e.level().addFreshEntity(d); }
+                    case 2,5 -> beam(e,25);
+                    case 3 -> { var pos=NarutsakaSkill.blockTarget(e,8).getBlockPos();
+                        for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=0;z<8;z++)
+                            e.level().destroyBlock(pos.offset(x,y,z).relative(e.getDirection(),z),true,e); }
+                    case 4 -> { if(t!=null){ t.hurt(e.damageSources().mobAttack(e),2);
+                        if(R.nextDouble()<0.10) stealRandom(e,t); } }
+                    case 6 -> { EnergyHelper.multiplyMaxEP(e,8); cerberoUntil.put(e.getUUID(),e.level().getGameTime()+3600);
+                        NarutsakaSkill.msg(e,"Cerbero: x8 EP/magiculas 3 min"); }
+                }
+            }
+            case "michael" -> {
+                if(mode==1){ if(t!=null){ float hp=t.getHealth(); t.hurt(e.damageSources().mobAttack(e),30);
+                    if(!t.isAlive()||hp<=30) michaelDrops(e,t); } }
+                else { Vec3 dir=e.getLookAngle(); Vec3 start=e.position();
+                    for(int k=1;k<=10;k++){ Vec3 p=start.add(dir.scale(k)); e.teleportTo(p.x,p.y,p.z); }
+                    NarutsakaSkill.around(e,4).forEach(x->x.hurt(e.damageSources().mobAttack(e),20)); }
+            }
+            case "math" -> {
+                CompoundTag tag=i.getOrCreateTag();
+                if(mode==1){ if(t!=null){ var skills=SkillAPI.getSkillsFrom(t).getLearnedSkills();
+                    int n=0; for(var inst:skills){ if(n>=5)break; tag.putString("copy_"+n++,inst.getSkillId().toString()); }
+                    tag.putInt("copy_count",n); NarutsakaSkill.msg(e,"Copiadas "+n+" skills"); } }
+                else { int a=2+R.nextInt(20),b=2+R.nextInt(20);
+                    mathAnswer.put(e.getUUID(),String.valueOf(a+b));
+                    if(e instanceof Player p) p.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "Math: responde en chat !math <resultado> de "+a+" + "+b),false); }
+            }
+            case "tanaka" -> {
+                if(mode==1) NarutsakaSkill.around(e,10).forEach(x->x.setDeltaMovement(e.getLookAngle().scale(2).add(0,0.6,0)));
+                else { if(e.level() instanceof ServerLevel sl) sl.setWeatherParameters(0,6000,true,true);
+                    NarutsakaSkill.around(e,24).stream().filter(x->x instanceof Monster).limit(8).forEach(x->{
+                        var bolt=new LightningBolt(EntityType.LIGHTNING_BOLT,e.level());
+                        bolt.moveTo(x.getX(),x.getY(),x.getZ()); e.level().addFreshEntity(bolt); }); }
+            }
+            case "nuke" -> {
+                if(mode==1){ if(t!=null){ nukeMarks.put(t.getUUID(),e.level().getGameTime()+6000);
+                    NarutsakaSkill.msg(e,"Contador 5 min puesto"); } }
+                else { nukeMarks.keySet().forEach(u->{ Entity x=((ServerLevel)e.level()).getEntity(u);
+                    if(x!=null) e.level().explode(e,x.getX(),x.getY(),x.getZ(),6,Level.ExplosionInteraction.MOB); });
+                    nukeMarks.clear(); }
+            }
+            case "ness" -> { if(t!=null) nessSteal(e,t); }
+            case "aki" -> {
+                if(mode==1){ for(int k=0;k<5;k++) shoot(e,6,3); }
+                else { boolean head=t!=null&&e.getEyeY()>t.getEyeY()-0.3;
+                    if(t!=null){ if(head&&R.nextBoolean()) t.hurt(e.damageSources().mobAttack(e),10000);
+                        else t.hurt(e.damageSources().mobAttack(e),60); }
+                    NarutsakaSkill.msg(e,"Sniper (FOV: usa zoom de OptiFine/zoom mod)"); }
+            }
+            case "james" -> {
+                if(mode==1){ if(t!=null){ t.teleportTo(e.getX()+e.getLookAngle().x*2,e.getY(),e.getZ()+e.getLookAngle().z*2);
+                    t.addEffect(new MobEffectInstance(MobEffects.POISON,100,2)); } }
+                else NarutsakaSkill.around(e,8).forEach(x->x.addEffect(new MobEffectInstance(MobEffects.POISON,200,3)));
+            }
+            case "masachika" -> { if(t instanceof Mob m){ controlled.put(e.getUUID(),m.getUUID());
+                NarutsakaSkill.msg(e,"Brainhair: controlas a "+m.getName().getString()+" (te sigue y ataca tu objetivo)"); } }
+            case "bin" -> {
+                if(mode==1) e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,4));
+                else if(t!=null) t.hurt(e.damageSources().magic(),90);
+            }
+            default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
+        }
+    }
+    static void shoot(LivingEntity e,double dmg,float speed){
+        var arrow=new Arrow(e.level(),e,new ItemStack(net.minecraft.world.item.Items.ARROW),null);
+        arrow.shootFromRotation(e,e.getXRot(),e.getYRot(),0,speed,1); arrow.setBaseDamage(dmg);
+        e.level().addFreshEntity(arrow);
+    }
+    static void beam(LivingEntity e,float dmg){
+        LivingEntity t=NarutsakaSkill.target(e,32);
+        if(e.level() instanceof ServerLevel sl) for(int k=1;k<32;k++){
+            Vec3 p=e.getEyePosition().add(e.getLookAngle().scale(k));
+            sl.sendParticles(ParticleTypes.END_ROD,p.x,p.y,p.z,2,0,0,0,0); }
+        if(t!=null) t.hurt(e.damageSources().magic(),dmg);
+    }
+    static void gasCloud(LivingEntity e,boolean butane){
+        var cloud=new AreaEffectCloud(e.level(),e.getX(),e.getY(),e.getZ());
+        cloud.setRadius(4); cloud.setDuration(200);
+        cloud.addEffect(new MobEffectInstance(butane?MobEffects.HARM:MobEffects.POISON,60,1));
+        e.level().addFreshEntity(cloud);
+        // explosión si hay fuego cerca
+        for(BlockPos p:BlockPos.betweenClosed(e.blockPosition().offset(-4,-2,-4),e.blockPosition().offset(4,2,4)))
+            if(e.level().getBlockState(p).is(Blocks.FIRE)||e.level().getBlockState(p).is(Blocks.LAVA)){
+                e.level().explode(e,e.getX(),e.getY(),e.getZ(),4,Level.ExplosionInteraction.MOB); break; }
+    }
+    static void stealToDisc(LivingEntity e,LivingEntity t){
+        var skills=SkillAPI.getSkillsFrom(t).getLearnedSkills();
+        if(skills.isEmpty()){ NarutsakaSkill.msg(e,"Ese mob no tiene skills"); return; }
+        List<String> ids=new ArrayList<>();
+        skills.forEach(inst->{ ids.add(inst.getSkillId().toString());
+            SkillAPI.getSkillsFrom(t).forgetSkill(inst.getSkill()); });
+        ItemStack disc=new ItemStack(Items.SKILL_DISC.get());
+        Items.setDiscSkills(disc,ids);
+        disc.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+            net.minecraft.network.chat.Component.literal("Disco de skills ("+ids.size()+")"));
+        if(e instanceof Player p) p.getInventory().add(disc); else e.spawnAtLocation(disc);
+        NarutsakaSkill.msg(e,"Skills robadas al disco: "+ids.size());
+    }
+    static void stealRandom(LivingEntity e,LivingEntity t){
+        var skills=new ArrayList<>(SkillAPI.getSkillsFrom(t).getLearnedSkills());
+        if(skills.isEmpty()) return;
+        var inst=skills.get(R.nextInt(skills.size()));
+        SkillAPI.getSkillsFrom(e).learnSkill(inst.getSkill());
+        SkillAPI.getSkillsFrom(t).forgetSkill(inst.getSkill());
+        NarutsakaSkill.msg(e,"Skill robada: "+inst.getSkillId());
+    }
+    static void nessSteal(LivingEntity e,LivingEntity t){
+        // requisito aleatorio determinista por mob: día/noche u ore en inventario
+        boolean night=e.level().isNight();
+        boolean hasOre=e instanceof Player p&&p.getInventory().items.stream()
+            .anyMatch(st->st.getItem().toString().contains("ore")||st.is(net.minecraft.world.item.Items.DIAMOND));
+        if(!night&&!hasOre){ NarutsakaSkill.msg(e,"Requisito Ness: de noche o llevar un ore/diamante"); return; }
+        SkillAPI.getSkillsFrom(t).getLearnedSkills().forEach(inst->{
+            SkillAPI.getSkillsFrom(e).learnSkill(inst.getSkill());
+            SkillAPI.getSkillsFrom(e).getSkill(inst.getSkill()).ifPresent(x->x.setMastery(1000));
+        });
+        NarutsakaSkill.msg(e,"Ness: skills copiadas y mastereadas");
+    }
+    static void michaelDrops(LivingEntity e,LivingEntity t){
+        double r=R.nextDouble()*100;
+        Item item = r<0.1?net.minecraft.world.item.Items.NETHERITE_INGOT
+            : r<8.1?net.minecraft.world.item.Items.AMETHYST_SHARD
+            : r<8.5?net.minecraft.world.item.Items.NETHERITE_SCRAP
+            : r<10?net.minecraft.world.item.Items.IRON_INGOT
+            : r<30?net.minecraft.world.item.Items.GLOWSTONE_DUST
+            : net.minecraft.world.item.Items.RAW_COPPER;
+        t.spawnAtLocation(new ItemStack(item));
+    }
+    /** Vista de 54 slots sobre el contenedor de 540. */
+    static class PageContainer extends SimpleContainer {
+        final SimpleContainer base; final int page;
+        PageContainer(SimpleContainer b,int page){ super(54); base=b; this.page=page;
+            for(int k=0;k<54;k++) setItem(k,b.getItem(page*54+k)); }
+        @Override public void setChanged(){ super.setChanged();
+            for(int k=0;k<54;k++) base.setItem(page*54+k,getItem(k)); }
+    }
+}
