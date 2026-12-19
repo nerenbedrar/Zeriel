@@ -1,0 +1,46 @@
+name: Compilar Narutsaka Tensura
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Descargar librerias y generar texturas
+        run: python3 ci_preparar.py
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Compilar
+        run: |
+          set -o pipefail
+          gradle build --no-daemon 2>&1 | tee build.log
+      - name: Guardar jar como artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: narutsaka-tensura-jar
+          path: build/libs/*.jar
+          if-no-files-found: error
+      - name: Publicar jar y log en rama jar-compilado
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/salida
+          cp build.log /tmp/salida/ || true
+          cp build/libs/*.jar /tmp/salida/ 2>/dev/null || true
+          git checkout --orphan jar-compilado
+          git rm -rf . >/dev/null 2>&1 || true
+          cp /tmp/salida/* . 2>/dev/null || true
+          git add -A
+          git commit -m "Resultado compilacion" || true
+          git push -f origin jar-compilado
