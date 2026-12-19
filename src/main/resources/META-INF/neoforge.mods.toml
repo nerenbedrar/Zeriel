@@ -1,0 +1,33 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="narutsaka_tensura"
+version="1.0.0"
+displayName="Narutsaka Tensura Skills"
+authors="Izan Drago / Zeriel"
+description="20 Unique Skills y raza Kuro de Narutsaka para Tensura: Reincarnated."
+[[dependencies.narutsaka_tensura]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.narutsaka_tensura]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.narutsaka_tensura]]
+modId="tensura"
+type="required"
+versionRange="[2.0.1,)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.narutsaka_tensura]]
+modId="manascore_skill"
+type="required"
+versionRange="[0.0.0.0,)"
+ordering="AFTER"
+side="BOTH"
