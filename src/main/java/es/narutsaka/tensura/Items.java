@@ -18,6 +18,7 @@ public class Items {
         for(String id:new String[]{"neren","nishio","honekushi","sura","nikola","francisco","tsuki","uraume","iraklis","michael","math","kurt","tanaka","nuke","ness","aki","james","masachika","bin"})
             SKILL_ITEMS.put(id,ITEMS.register(id+"_skill",()->new SkillItem(id)));
     }
+    public static final DeferredItem<Item> BONE_LANCE = ITEMS.registerSimpleItem("bone_lance", new Item.Properties().stacksTo(1).durability(500));
     public static final DeferredRegister<CreativeModeTab> TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB,NarutsakaTensura.MODID);
     public static final net.neoforged.neoforge.registries.DeferredHolder<CreativeModeTab,CreativeModeTab> TAB =
@@ -27,7 +28,6 @@ public class Items {
             .displayItems((params,out)->{ SKILL_ITEMS.values().forEach(i->out.accept(i.get()));
                 out.accept(SKILL_DISC.get()); out.accept(BONE_LANCE.get()); })
             .build());
-    public static final DeferredItem<Item> BONE_LANCE = ITEMS.registerSimpleItem("bone_lance", new Item.Properties().stacksTo(1).durability(500));
     public static List<String> discSkills(ItemStack s){
         CustomData d=s.get(DataComponents.CUSTOM_DATA); if(d==null) return List.of();
         CompoundTag t=d.copyTag(); List<String> out=new ArrayList<>();
