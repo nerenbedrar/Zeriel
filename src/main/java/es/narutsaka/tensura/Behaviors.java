@@ -265,10 +265,17 @@ public class Behaviors {
                 }
             }
             case "michael" -> {
-                if(mode==1){ if(t!=null){ float hp=t.getHealth(); t.hurt(e.damageSources().mobAttack(e),30);
-                    if(!t.isAlive()||hp<=30) michaelDrops(e,t); } }
-                else { Vec3 dir=e.getLookAngle(); Vec3 start=e.position();
-                    for(int k=1;k<=10;k++){ Vec3 p=start.add(dir.scale(k)); e.teleportTo(p.x,p.y,p.z); }
+                if(mode==1){ if(t!=null){ float hp=t.getHealth();
+                    boolean killed=t.hurt(e.damageSources().mobAttack(e),30)&&(!t.isAlive()||hp<=30);
+                    if(hp<=30&&t.isAlive()) t.kill(); // la patada remata: se convierte en tesoro
+                    if(killed||hp<=30) michaelDrops(e,t);
+                    else NarutsakaSkill.msg(e,"Michael: la patada solo convierte si mata"); } }
+                else { Vec3 look=e.getLookAngle();
+                    Vec3 dir=new Vec3(look.x,0,look.z).normalize(); // dash horizontal, misma Y
+                    Vec3 start=e.position();
+                    for(int k=1;k<=10;k++){ Vec3 p=start.add(dir.scale(k));
+                        e.teleportTo(p.x,start.y,p.z); }
+                    e.setDeltaMovement(e.getDeltaMovement().x,0,e.getDeltaMovement().z);
                     NarutsakaSkill.around(e,4).forEach(x->x.hurt(e.damageSources().mobAttack(e),20)); }
             }
             case "math" -> {
@@ -452,11 +459,14 @@ public class Behaviors {
         if(t instanceof Monster && pick==1){ ok=e.level().isNight(); req="de noche (es un monstruo)"; }
         if(t instanceof Animal && pick==0){ ok=!e.level().isNight(); req="de día (es un animal)"; }
         if(!ok){ NarutsakaSkill.msg(e,"Requisito Ness para "+t.getName().getString()+": "+req); return; }
-        SkillAPI.getSkillsFrom(t).getLearnedSkills().forEach(inst->{
+        var stolen=new ArrayList<>(SkillAPI.getSkillsFrom(t).getLearnedSkills());
+        if(stolen.isEmpty()){ NarutsakaSkill.msg(e,"Ness: "+t.getName().getString()+" no tiene skills"); return; }
+        stolen.forEach(inst->{
             SkillAPI.getSkillsFrom(e).learnSkill(inst.getSkill());
             SkillAPI.getSkillsFrom(e).getSkill(inst.getSkill()).ifPresent(x->x.setMastery(1000));
+            SkillAPI.getSkillsFrom(t).forgetSkill(inst.getSkill()); // robo real: el otro las pierde
         });
-        NarutsakaSkill.msg(e,"Ness: skills copiadas y mastereadas");
+        NarutsakaSkill.msg(e,"Ness: robadas "+stolen.size()+" skills (mastereadas), el objetivo las ha perdido");
     }
     static boolean hasItem(LivingEntity e,java.util.function.Predicate<ItemStack> pred){
         return e instanceof Player p&&p.getInventory().items.stream().anyMatch(pred);
@@ -469,14 +479,21 @@ public class Behaviors {
     static void michaelDrops(LivingEntity e,LivingEntity t){
         // Probabilidades pedidas, ítems reales de Tensura (y addons si están).
         double r=R.nextDouble()*100;
+        // IDs verificados en el jar de Tensura: orichalcum_ingot, magic_ore_shard (fragmento de magicore),
+        // hihiirokane_ingot, pure_magisteel_ingot. Polvo de hadas no existe en Tensura: glowstone_dust.
         Item item = r<0.1?itemById("tensura:orichalcum_ingot")
-            : r<8.1?itemById("tensura:magicore","tensura:high_quality_magic_crystal","tensura:medium_quality_magic_crystal")
+            : r<8.1?itemById("tensura:magic_ore_shard","tensura:magic_ore")
             : r<8.5?itemById("tensura:hihiirokane_ingot")
             : r<10?itemById("tensura:pure_magisteel_ingot","tensura:high_magisteel_ingot","tensura:low_magisteel_ingot")
             : r<30?itemById("tensura:fairy_dust","tensura:pixie_dust","minecraft:glowstone_dust")
             : net.minecraft.world.item.Items.RAW_COPPER;
-        t.spawnAtLocation(new ItemStack(item));
-        particles(t,ParticleTypes.END_ROD,40,1);
+        ItemStack stack=new ItemStack(item);
+        // Entrega directa para que el drop no se pierda con el cadáver, con aviso de qué ha tocado
+        if(e instanceof Player pl&&pl.getInventory().add(stack))
+            NarutsakaSkill.msg(e,"Michael: convertido en "+stack.getHoverName().getString());
+        else { e.spawnAtLocation(stack);
+            NarutsakaSkill.msg(e,"Michael: convertido en "+stack.getHoverName().getString()+" (al suelo)"); }
+        particles(e,ParticleTypes.END_ROD,40,1);
     }
     /** Vista de 54 slots sobre el contenedor de 540. */
     static class PageContainer extends SimpleContainer {
