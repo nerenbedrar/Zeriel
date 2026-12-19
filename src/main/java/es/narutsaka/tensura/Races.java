@@ -32,4 +32,18 @@ public class Races {
         KURO=RaceAPI.getRaceRegistry().register(
             ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,"kuro"),KuroRace::new);
     }
+    /** El selector de raza lee las listas de ReincarnationConfig, no el registro:
+        hay que meter kuro ahí o no se puede seleccionar. */
+    public static void addToSelector(){
+        try{
+            var cfg=io.github.manasmods.manascore.config.ConfigRegistry
+                .getConfig(io.github.manasmods.tensura.config.ReincarnationConfig.class);
+            if(cfg==null||cfg.Races==null) return;
+            String id=NarutsakaTensura.MODID+":kuro";
+            for(var list:new java.util.List[]{cfg.Races.startingRaces,cfg.Races.randomRaces,
+                    cfg.Races.reincarnationRaces,cfg.Races.reincarnationRandomRaces,
+                    cfg.Races.reincarnationRacesMastered,cfg.Races.reincarnationRandomRacesMastered})
+                if(list!=null&&!list.contains(id)) list.add(id);
+        }catch(Throwable ignored){}
+    }
 }

@@ -11,22 +11,46 @@ for dest, h in LIBS.items():
     url = data["files"][0]["url"]
     print("Descargando", dest, url)
     urllib.request.urlretrieve(url, dest)
-COLORS = {"neren":"0c7a4a","nishio":"69e1c8","honekushi":"b8a140","sura":"5f1980","nikola":"9365ea","francisco":"117735","tsuki":"edb9c6","uraume":"ed0346","iraklis":"a71cfd","michael":"0acf45","math":"7e676e","kurt":"607bd9","tanaka":"0292e0","nuke":"6c2bfb","ness":"a3f5d7","aki":"6fd394","james":"b4cc34","masachika":"6b268e","bin":"c1111b"}
-def png(path, hexcolor):
-    if os.path.exists(path): return
+# Colores por personaje (pelo/ropa/acento segun disenos Narutsaka)
+COLORS = {
+"neren":("1a1a2e","f5f5f5","c0392b"),"nishio":("2c3e50","ecf0f1","16a085"),
+"honekushi":("ecf0f1","2c3e50","e74c3c"),"sura":("5f1980","f39c12","e74c3c"),
+"nikola":("34495e","f1c40f","3498db"),"francisco":("117735","f5f5f5","e67e22"),
+"tsuki":("edb9c6","ffffff","8e44ad"),"uraume":("edf6f9","a8dadc","e63946"),
+"iraklis":("7d3c0a","f39c12","c0392b"),"michael":("f1c40f","2c3e50","27ae60"),
+"math":("2c3e50","95a5a6","f1c40f"),"kurt":("607bd9","ecf0f1","2c3e50"),
+"tanaka":("0292e0","ffffff","f39c12"),"nuke":("1c1c1c","f1c40f","e74c3c"),
+"ness":("16a085","ecf0f1","f39c12"),"aki":("e67e22","2c3e50","ecf0f1"),
+"james":("8e44ad","f5b7d0","16a085"),"masachika":("6b268e","f5f5f5","e74c3c"),
+"bin":("c1111b","f5f5f5","2c3e50")}
+def png(path, colors):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    r,g,b = bytes.fromhex(hexcolor)
-    raw = b"".join(b"\x00" + bytes([r,g,b])*16 for _ in range(16))
-    def chunk(t, d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
-    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB",16,16,8,2,0,0,0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    if isinstance(colors,str): colors=(colors,colors,colors)
+    cols=[bytes.fromhex(c) for c in colors]
+    S=32; rows=[]
+    seed=sum(ord(ch) for ch in os.path.basename(path))
+    for y in range(S):
+        row=b"\x00"
+        for x in range(S):
+            if x in (0,S-1) or y in (0,S-1): c=cols[2]
+            elif (x-16)**2+(y-13)**2<36: c=cols[1]      # cara
+            elif y<10 and abs(x-16)<9: c=cols[0]          # pelo
+            elif y>22: c=cols[0]                          # ropa
+            elif (x+y+seed)%7==0: c=cols[2]               # acento
+            else: c=cols[1]
+            row+=c
+        rows.append(row)
+    raw=b"".join(rows)
+    def chunk(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
+    data=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",S,S,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b"")
     open(path,"wb").write(data)
 base="src/main/resources/assets/narutsaka_tensura/textures"
 for name,color in COLORS.items():
     png(f"{base}/skill/{name}.png", color)
     png(f"{base}/item/{name}_skill.png", color)
-png(f"{base}/item/skill_disc.png","c8c8c8")
-png(f"{base}/item/bone_lance.png","c8c8c8")
-png(f"{base}/race/kuro.png","282828")
+png(f"{base}/item/skill_disc.png",("2c3e50","bdc3c7","e74c3c"))
+png(f"{base}/item/bone_lance.png",("ecf0f1","bdc3c7","7f8c8d"))
+png(f"{base}/race/kuro.png",("111111","2c3e50","e74c3c"))
 print("Preparado")
 
 for jar in ["libs/manascore.jar","libs/tensura.jar"]:

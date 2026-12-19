@@ -12,6 +12,11 @@ import net.minecraft.world.level.Level;
 public class SkillItem extends Item {
     public final String skillId;
     public SkillItem(String skillId){ super(new Item.Properties().stacksTo(1)); this.skillId=skillId; }
+    @Override public void appendHoverText(ItemStack stack,Item.TooltipContext ctx,
+            java.util.List<Component> lines,net.minecraft.world.item.TooltipFlag flag){
+        lines.add(Component.translatable("narutsaka_tensura.skill."+skillId+".description"));
+        lines.add(Component.translatable("narutsaka_tensura.item.use"));
+    }
     @Override public InteractionResultHolder<ItemStack> use(Level level,Player player,InteractionHand hand){
         ItemStack stack=player.getItemInHand(hand);
         if(!level.isClientSide){

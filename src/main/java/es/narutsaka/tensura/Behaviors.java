@@ -103,16 +103,27 @@ public class Behaviors {
     }
     public static void press(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,int mode){
         if(mode<1) mode=1;
+        if(i.onCoolDown(mode-1)){ NarutsakaSkill.msg(e,"Cooldown: "+(i.getCoolDown(mode-1)/20+1)+"s"); return; }
         if(!s.pay(e,i,mode)) return;
+        i.setCoolDown(mode-1,s.cooldownTicks(mode));
         s.addMasteryPoint(i,e);
         LivingEntity t=NarutsakaSkill.target(e,32);
         switch(s.id){
             case "neren" -> {
-                if(mode==1){ // clon: zombie aliado con tu nombre
-                    var z=new net.minecraft.world.entity.monster.Zombie(e.level());
-                    z.moveTo(e.getX()+1,e.getY(),e.getZ()); z.setCustomName(e.getName());
-                    z.setPersistenceRequired(); e.level().addFreshEntity(z);
-                    clones.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(z.getUUID());
+                if(mode==1){ // clon usando Body Double del mod como base
+                    var bd=SkillAPI.getSkillRegistry().get(ResourceLocation.fromNamespaceAndPath("tensura","body_double"));
+                    Entity clone=null;
+                    if(bd!=null){
+                        var inst=SkillAPI.getSkillsFrom(e).getSkill(bd)
+                            .orElseGet(()->bd.createDefaultInstance());
+                        clone=io.github.manasmods.tensura.ability.skill.extra.BodyDoubleSkill.summonClone(
+                            inst,e,e.level(),1.0,1.0,e.position().add(1,0,0));
+                    }
+                    if(clone==null){ var z=new net.minecraft.world.entity.monster.Zombie(e.level());
+                        z.moveTo(e.getX()+1,e.getY(),e.getZ()); z.setCustomName(e.getName());
+                        z.setPersistenceRequired(); e.level().addFreshEntity(z); clone=z; }
+                    clones.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(clone.getUUID());
+                    particles(e,ParticleTypes.SNOWFLAKE,40,1);
                 } else if(mode==2){ // cambio de cuerpo con clon
                     List<UUID> list=clones.getOrDefault(e.getUUID(),List.of());
                     for(UUID u:list){ Entity c=((ServerLevel)e.level()).getEntity(u);
@@ -151,12 +162,19 @@ public class Behaviors {
                     if(a instanceof Mob m){ m.setTarget(t); m.setDeltaMovement(t.position().subtract(m.position()).normalize().scale(1.2)); } } }
             }
             case "uraume" -> {
-                if(mode==1){ if(t!=null){ t.hurt(e.damageSources().drown(),10); t.setDeltaMovement(e.getLookAngle().scale(1.5)); } }
-                else if(mode==2){ if(t!=null){ t.hurt(e.damageSources().freeze(),18); t.setTicksFrozen(200); } }
+                if(mode==1){ beamParticles(e,ParticleTypes.SPLASH); beamParticles(e,ParticleTypes.BUBBLE);
+                    if(t!=null){ t.hurt(e.damageSources().drown(),10); t.setDeltaMovement(e.getLookAngle().scale(1.5));
+                        particles(t,ParticleTypes.SPLASH,60,1); } }
+                else if(mode==2){ beamParticles(e,ParticleTypes.SNOWFLAKE);
+                    if(t!=null){ t.hurt(e.damageSources().freeze(),18); t.setTicksFrozen(200);
+                        particles(t,ParticleTypes.SNOWFLAKE,80,1); } }
                 else if(mode==3){ for(int k=0;k<40;k++){ var arrow=new Arrow(e.level(),e,e.getMainHandItem(),null);
                     arrow.moveTo(e.getX()+(R.nextDouble()-0.5)*16,e.getY()+12,e.getZ()+(R.nextDouble()-0.5)*16);
-                    arrow.setDeltaMovement(0,-1.5,0); arrow.setBaseDamage(8); e.level().addFreshEntity(arrow); } }
+                    arrow.setDeltaMovement(0,-1.5,0); arrow.setBaseDamage(8); e.level().addFreshEntity(arrow); }
+                    if(e.level() instanceof ServerLevel sl) for(int k=0;k<120;k++)
+                        sl.sendParticles(ParticleTypes.SNOWFLAKE,e.getX()+(R.nextDouble()-0.5)*16,e.getY()+10,e.getZ()+(R.nextDouble()-0.5)*16,1,0,-0.5,0,0.2); }
                 else { var pos=NarutsakaSkill.blockTarget(e,20).getBlockPos();
+                    particles(e,ParticleTypes.SNOWFLAKE,60,2);
                     for(int x=-2;x<=2;x++)for(int y=0;y<=3;y++)for(int z=-2;z<=2;z++)
                         if(x*x+z*z<=5) e.level().setBlockAndUpdate(pos.offset(x,y,z),Blocks.PACKED_ICE.defaultBlockState());
                     NarutsakaSkill.msg(e,"Bola de hielo: si Sura la ataca explota (diámetro 15)"); }
@@ -164,8 +182,15 @@ public class Behaviors {
             case "iraklis" -> {
                 switch(mode){
                     case 1 -> { e.addEffect(new MobEffectInstance(MobEffects.REGENERATION,400,3));
-                        var d=new net.minecraft.world.entity.boss.enderdragon.EnderDragon(EntityType.ENDER_DRAGON,e.level());
-                        d.moveTo(e.getX(),e.getY()+5,e.getZ()); e.level().addFreshEntity(d); }
+                        Entity dragon=null;
+                        for(String id:new String[]{"iceandfire:fire_dragon","iceandfire:ice_dragon","iceandfire:lightning_dragon"}){
+                            var type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                                .getOptional(ResourceLocation.parse(id));
+                            if(type.isPresent()){ dragon=type.get().create(e.level()); break; }
+                        }
+                        if(dragon==null) dragon=new net.minecraft.world.entity.boss.enderdragon.EnderDragon(EntityType.ENDER_DRAGON,e.level());
+                        dragon.moveTo(e.getX(),e.getY()+5,e.getZ()); e.level().addFreshEntity(dragon);
+                        NarutsakaSkill.msg(e,"Hidra: dragón invocado"); }
                     case 2,5 -> beam(e,25);
                     case 3 -> { var pos=NarutsakaSkill.blockTarget(e,8).getBlockPos();
                         for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=0;z<8;z++)
@@ -216,9 +241,13 @@ public class Behaviors {
                     NarutsakaSkill.msg(e,"Sniper (FOV: usa zoom de OptiFine/zoom mod)"); }
             }
             case "james" -> {
-                if(mode==1){ if(t!=null){ t.teleportTo(e.getX()+e.getLookAngle().x*2,e.getY(),e.getZ()+e.getLookAngle().z*2);
-                    t.addEffect(new MobEffectInstance(MobEffects.POISON,100,2)); } }
-                else NarutsakaSkill.around(e,8).forEach(x->x.addEffect(new MobEffectInstance(MobEffects.POISON,200,3)));
+                if(mode==1){ if(t!=null){ tentacleLine(e,t);
+                    t.teleportTo(e.getX()+e.getLookAngle().x*2,e.getY(),e.getZ()+e.getLookAngle().z*2);
+                    t.addEffect(new MobEffectInstance(MobEffects.POISON,100,2));
+                    particles(t,ParticleTypes.ITEM_SLIME,50,1); } }
+                else { particles(e,ParticleTypes.ITEM_SLIME,120,4);
+                    NarutsakaSkill.around(e,8).forEach(x->{ x.addEffect(new MobEffectInstance(MobEffects.POISON,200,3));
+                        tentacleLine(e,x); }); }
             }
             case "masachika" -> { if(t instanceof Mob m){ controlled.put(e.getUUID(),m.getUUID());
                 NarutsakaSkill.msg(e,"Brainhair: controlas a "+m.getName().getString()+" (te sigue y ataca tu objetivo)"); } }
@@ -227,6 +256,22 @@ public class Behaviors {
                 else if(t!=null) t.hurt(e.damageSources().magic(),90);
             }
             default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
+        }
+    }
+    static void particles(Entity e,net.minecraft.core.particles.ParticleOptions p,int n,double spread){
+        if(e.level() instanceof ServerLevel sl)
+            sl.sendParticles(p,e.getX(),e.getY()+1,e.getZ(),n,spread,1,spread,0.1);
+    }
+    static void beamParticles(LivingEntity e,net.minecraft.core.particles.ParticleOptions p){
+        if(e.level() instanceof ServerLevel sl) for(int k=1;k<32;k++){
+            Vec3 v=e.getEyePosition().add(e.getLookAngle().scale(k));
+            sl.sendParticles(p,v.x,v.y,v.z,3,0.2,0.2,0.2,0); }
+    }
+    static void tentacleLine(LivingEntity e,LivingEntity t){
+        if(e.level() instanceof ServerLevel sl){
+            Vec3 a=e.getEyePosition(), b=t.getEyePosition();
+            for(int k=0;k<=30;k++){ Vec3 v=a.lerp(b,k/30.0);
+                sl.sendParticles(ParticleTypes.ITEM_SLIME,v.x,v.y+Math.sin(k)*0.2,v.z,2,0.1,0.1,0.1,0); }
         }
     }
     static void shoot(LivingEntity e,double dmg,float speed){
@@ -273,26 +318,46 @@ public class Behaviors {
         NarutsakaSkill.msg(e,"Skill robada: "+inst.getSkillId());
     }
     static void nessSteal(LivingEntity e,LivingEntity t){
-        // requisito aleatorio determinista por mob: día/noche u ore en inventario
-        boolean night=e.level().isNight();
-        boolean hasOre=e instanceof Player p&&p.getInventory().items.stream()
-            .anyMatch(st->st.getItem().toString().contains("ore")||st.is(net.minecraft.world.item.Items.DIAMOND));
-        if(!night&&!hasOre){ NarutsakaSkill.msg(e,"Requisito Ness: de noche o llevar un ore/diamante"); return; }
+        // Requisito según entidad y tipo: cambia por mob concreto y categoría.
+        String type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(t.getType()).toString();
+        int pick=Math.floorMod((type+t.getUUID()).hashCode(),6);
+        boolean ok; String req;
+        switch(pick){
+            case 0 -> { ok=e.level().isNight(); req="de noche"; }
+            case 1 -> { ok=!e.level().isNight(); req="de día"; }
+            case 2 -> { ok=hasItem(e,st->st.getItem().toString().contains("ore")); req="llevar un ore en bruto"; }
+            case 3 -> { ok=hasItem(e,st->st.is(net.minecraft.world.item.Items.DIAMOND)); req="llevar un diamante"; }
+            case 4 -> { ok=t.getHealth()<t.getMaxHealth()/2; req="que "+t.getName().getString()+" esté a menos de media vida"; }
+            default -> { ok=e.isInWater()||t.isInWater(); req="estar en el agua (tú o el mob)"; }
+        }
+        if(t instanceof Monster && pick==1){ ok=e.level().isNight(); req="de noche (es un monstruo)"; }
+        if(t instanceof Animal && pick==0){ ok=!e.level().isNight(); req="de día (es un animal)"; }
+        if(!ok){ NarutsakaSkill.msg(e,"Requisito Ness para "+t.getName().getString()+": "+req); return; }
         SkillAPI.getSkillsFrom(t).getLearnedSkills().forEach(inst->{
             SkillAPI.getSkillsFrom(e).learnSkill(inst.getSkill());
             SkillAPI.getSkillsFrom(e).getSkill(inst.getSkill()).ifPresent(x->x.setMastery(1000));
         });
         NarutsakaSkill.msg(e,"Ness: skills copiadas y mastereadas");
     }
+    static boolean hasItem(LivingEntity e,java.util.function.Predicate<ItemStack> pred){
+        return e instanceof Player p&&p.getInventory().items.stream().anyMatch(pred);
+    }
+    static Item itemById(String... ids){
+        for(String id:ids){ var it=net.minecraft.core.registries.BuiltInRegistries.ITEM
+            .getOptional(ResourceLocation.parse(id)); if(it.isPresent()) return it.get(); }
+        return net.minecraft.world.item.Items.RAW_COPPER;
+    }
     static void michaelDrops(LivingEntity e,LivingEntity t){
+        // Probabilidades pedidas, ítems reales de Tensura (y addons si están).
         double r=R.nextDouble()*100;
-        Item item = r<0.1?net.minecraft.world.item.Items.NETHERITE_INGOT
-            : r<8.1?net.minecraft.world.item.Items.AMETHYST_SHARD
-            : r<8.5?net.minecraft.world.item.Items.NETHERITE_SCRAP
-            : r<10?net.minecraft.world.item.Items.IRON_INGOT
-            : r<30?net.minecraft.world.item.Items.GLOWSTONE_DUST
+        Item item = r<0.1?itemById("tensura:orichalcum_ingot")
+            : r<8.1?itemById("tensura:magicore","tensura:high_quality_magic_crystal","tensura:medium_quality_magic_crystal")
+            : r<8.5?itemById("tensura:hihiirokane_ingot")
+            : r<10?itemById("tensura:pure_magisteel_ingot","tensura:high_magisteel_ingot","tensura:low_magisteel_ingot")
+            : r<30?itemById("tensura:fairy_dust","tensura:pixie_dust","minecraft:glowstone_dust")
             : net.minecraft.world.item.Items.RAW_COPPER;
         t.spawnAtLocation(new ItemStack(item));
+        particles(t,ParticleTypes.END_ROD,40,1);
     }
     /** Vista de 54 slots sobre el contenedor de 540. */
     static class PageContainer extends SimpleContainer {

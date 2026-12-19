@@ -23,17 +23,46 @@ public class NarutsakaSkill extends Skill {
     @Override public double getDefaultAcquiringMagiculeCost(){ return acquireCost; }
     @Override public int getModes(ManasSkillInstance i){ return modes; }
     @Override public boolean canScroll(ManasSkillInstance i,LivingEntity e,int k){ return modes>1; }
+    // El mod usa modos 0..n-1 y la clase base nextMode() siempre devuelve 0:
+    // sin este override no se puede cambiar de modo (bug de la 1.0.0).
+    @Override public int nextMode(LivingEntity e,ManasSkillInstance i,int mode,boolean reverse){
+        if(modes<=1) return 0;
+        return reverse ? (mode<=0?modes-1:mode-1) : (mode>=modes-1?0:mode+1);
+    }
+    @Override public net.minecraft.network.chat.MutableComponent getSkillDescription(){
+        return net.minecraft.network.chat.Component.translatable("narutsaka_tensura.skill."+id+".description");
+    }
+    /** Cooldown en ticks por modo (1..n). */
+    public int cooldownTicks(int mode){
+        return switch(id){
+            case "aki" -> mode==1?10:100;
+            case "iraklis" -> mode==6?3600:mode==1?1200:120;
+            case "uraume" -> mode==3?300:mode==4?600:60;
+            case "neren" -> mode==1?600:mode==2?100:40;
+            case "nuke" -> mode==1?200:400;
+            case "michael" -> mode==1?100:60;
+            case "ness","nishio" -> 600;
+            case "tanaka" -> mode==2?1200:80;
+            case "james" -> mode==1?100:300;
+            case "bin" -> mode==1?400:80;
+            case "honekushi" -> mode==1?200:100;
+            case "sura","francisco" -> 160;
+            case "math" -> 200;
+            case "masachika" -> 400;
+            default -> 100;
+        };
+    }
     @Override public boolean canBeToggled(ManasSkillInstance i,LivingEntity e){ return toggle; }
-    @Override public String getModeId(ManasSkillInstance i,int mode){ return id+"_mode_"+mode; }
+    @Override public String getModeId(ManasSkillInstance i,int mode){ return id+".mode"+(mode+1); }
     @Override public Component getModeName(ManasSkillInstance i,int mode){
-        return Component.translatable("narutsaka_tensura.skill."+id+".mode."+mode);
+        return Component.translatable("narutsaka_tensura.skill."+id+".mode."+(mode+1));
     }
     @Override public double getMagiculeCost(LivingEntity e,ManasSkillInstance i,int mode){
-        return (mode>=1&&mode<=costs.length)?costs[mode-1]:0;
+        return (mode>=0&&mode<costs.length)?costs[mode]:0;
     }
     /** Comprueba y cobra magiculas del modo. Costes adaptados a uniques existentes (cientos a miles). */
     public boolean pay(LivingEntity e,ManasSkillInstance i,int mode){
-        double c=getMagiculeCost(e,i,mode);
+        double c=getMagiculeCost(e,i,mode-1);
         if(c<=0) return true;
         if(EnergyHelper.isOutOfEnergy(e,c,0)) { msg(e,"Sin magiculas suficientes ("+(int)c+")"); return false; }
         EnergyHelper.drainEnergy(e,e,c,false,EnergyHelper.DrainType.MAGICULE,EnergyHelper.GainType.NONE);
@@ -59,7 +88,7 @@ public class NarutsakaSkill extends Skill {
     }
     @Override public void onPressed(ManasSkillInstance i,LivingEntity e,int key,int mode){
         if(e.level().isClientSide) return;
-        Behaviors.press(this,i,e,mode);
+        Behaviors.press(this,i,e,mode+1); // interno 1..n
     }
     @Override public void onToggleOn(ManasSkillInstance i,LivingEntity e){ if(!e.level().isClientSide) Behaviors.toggle(this,i,e,true); }
     @Override public void onToggleOff(ManasSkillInstance i,LivingEntity e){ if(!e.level().isClientSide) Behaviors.toggle(this,i,e,false); }

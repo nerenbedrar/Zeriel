@@ -6,6 +6,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
 import java.util.*;
 public class Items {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(NarutsakaTensura.MODID);
@@ -15,6 +18,15 @@ public class Items {
         for(String id:new String[]{"neren","nishio","honekushi","sura","nikola","francisco","tsuki","uraume","iraklis","michael","math","kurt","tanaka","nuke","ness","aki","james","masachika","bin"})
             SKILL_ITEMS.put(id,ITEMS.register(id+"_skill",()->new SkillItem(id)));
     }
+    public static final DeferredRegister<CreativeModeTab> TABS =
+        DeferredRegister.create(Registries.CREATIVE_MODE_TAB,NarutsakaTensura.MODID);
+    public static final net.neoforged.neoforge.registries.DeferredHolder<CreativeModeTab,CreativeModeTab> TAB =
+        TABS.register("narutsaka",()->CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.narutsaka_tensura"))
+            .icon(()->new ItemStack(SKILL_ITEMS.get("neren").get()))
+            .displayItems((params,out)->{ SKILL_ITEMS.values().forEach(i->out.accept(i.get()));
+                out.accept(SKILL_DISC.get()); out.accept(BONE_LANCE.get()); })
+            .build());
     public static final DeferredItem<Item> BONE_LANCE = ITEMS.registerSimpleItem("bone_lance", new Item.Properties().stacksTo(1).durability(500));
     public static List<String> discSkills(ItemStack s){
         CustomData d=s.get(DataComponents.CUSTOM_DATA); if(d==null) return List.of();
