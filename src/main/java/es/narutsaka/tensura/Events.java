@@ -89,13 +89,22 @@ public class Events {
                 ev.setCanceled(true);
             }
         });
-        // Masachika: controlado sigue y ataca objetivo del dueño
+        // Masachika: el controlado/amigo nunca puede dañar a quien usa Brainhair,
+        // ni en melee ni con proyectiles u otras fuentes cuyo atacante sea él.
+        NeoForge.EVENT_BUS.addListener((LivingIncomingDamageEvent ev)->{
+            if(ev.getSource().getEntity() instanceof LivingEntity atk
+                &&ev.getEntity().getUUID().equals(Behaviors.controllerOf(atk.getUUID())))
+                ev.setCanceled(true);
+        });
+        // Masachika: controlado sigue y ataca objetivo del dueño (nunca al dueño)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.PlayerTickEvent.Post ev)->{
-            Player p=ev.getEntity(); if(p.level().isClientSide||p.tickCount%20!=0) return;
+            Player p=ev.getEntity(); if(p.level().isClientSide||p.tickCount%5!=0) return;
             UUID u=Behaviors.controlled.get(p.getUUID()); if(u==null) return;
             Entity c=((net.minecraft.server.level.ServerLevel)p.level()).getEntity(u);
-            if(c instanceof Mob mob){ mob.getNavigation().moveTo(p,1.0);
-                LivingEntity t=NarutsakaSkill.target(p,24); if(t!=null) mob.setTarget(t); }
+            if(c instanceof Mob mob){ Behaviors.pacifyTowardsOwner(mob,p.getUUID());
+                if(p.tickCount%20==0){ mob.getNavigation().moveTo(p,1.0);
+                    LivingEntity t=NarutsakaSkill.target(p,24);
+                    if(t!=null&&t!=p&&t!=mob) mob.setTarget(t); } }
         });
     }
 }

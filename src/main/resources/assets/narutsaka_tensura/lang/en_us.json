@@ -87,7 +87,7 @@
  "narutsaka_tensura.skill.james.mode.1": "Tentacold",
  "narutsaka_tensura.skill.james.mode.2": "Octozone",
  "narutsaka_tensura.skill.masachika": "Masachika",
- "narutsaka_tensura.skill.masachika.description": "Brainhair: control an enemy, it follows\nyou and attacks your target.",
+ "narutsaka_tensura.skill.masachika.description": "Brainhair: control an enemy, it follows\nyou and attacks your target.\nIt can never attack you.",
  "item.narutsaka_tensura.masachika_skill": "Masachika",
  "narutsaka_tensura.skill.masachika.mode.1": "Brainhair",
  "narutsaka_tensura.skill.bin": "Bin",

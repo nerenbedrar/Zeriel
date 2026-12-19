@@ -28,7 +28,14 @@ public class Behaviors {
     static final Map<UUID,Long> nukeMarks=new HashMap<>(), cerberoUntil=new HashMap<>();
     static final Map<UUID,String> mathAnswer=new HashMap<>();
     static final Map<UUID,SimpleContainer> storages=new HashMap<>();
-    static final Map<UUID,UUID> controlled=new HashMap<>();
+    static final Map<UUID,UUID> controlled=new HashMap<>(); // dueño (Masachika) -> mob controlado/amigo
+    /** Dueño de un mob controlado por Brainhair, o null si no está controlado. */
+    static UUID controllerOf(UUID mob){ for(var en:controlled.entrySet()) if(en.getValue().equals(mob)) return en.getKey(); return null; }
+    /** Un controlado/amigo de Masachika jamás tiene a su dueño como objetivo ni como agresor recordado. */
+    static void pacifyTowardsOwner(Mob m,UUID owner){
+        if(m.getTarget()!=null&&m.getTarget().getUUID().equals(owner)) m.setTarget(null);
+        if(m.getLastHurtByMob()!=null&&m.getLastHurtByMob().getUUID().equals(owner)) m.setLastHurtByMob(null);
+    }
     static final Map<UUID,String> nukeNames=new HashMap<>();
     // Centros de bolas de hielo de Uraume (dimensión + posición), para la interacción con Sura.
     static final Set<String> iceBalls=Collections.synchronizedSet(new HashSet<>());
@@ -327,7 +334,9 @@ public class Behaviors {
                         tentacleLine(e,x); }); }
             }
             case "masachika" -> { if(t instanceof Mob m){ controlled.put(e.getUUID(),m.getUUID());
-                NarutsakaSkill.msg(e,"Brainhair: controlas a "+m.getName().getString()+" (te sigue y ataca tu objetivo)"); } }
+                m.setTarget(null); m.setLastHurtByMob(null); // al hacerse amigo deja de atacarte en el acto
+                if(m instanceof net.minecraft.world.entity.TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
+                NarutsakaSkill.msg(e,"Brainhair: controlas a "+m.getName().getString()+" (te sigue, ataca tu objetivo y no puede atacarte)"); } }
             case "bin" -> {
                 if(mode==1) e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,4));
                 else if(t!=null) t.hurt(e.damageSources().magic(),90);
