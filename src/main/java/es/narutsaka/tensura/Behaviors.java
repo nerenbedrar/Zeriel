@@ -117,10 +117,22 @@ public class Behaviors {
                 }
                 return false;
             }
-            if(t!=null) owner.level().explode(owner,t.getX(),t.getY(),t.getZ(),6,Level.ExplosionInteraction.MOB);
+            if(t!=null) nukeExplode(owner,t);
             nukeNames.remove(en.getKey());
             return true;
         });
+    }
+    /** Explosión Nuke: 210 de daño inicial, mínimo 80% (168) en el área, nunca daña al dueño. */
+    static void nukeExplode(LivingEntity owner,Entity center){
+        owner.level().explode(owner,center.getX(),center.getY(),center.getZ(),6,Level.ExplosionInteraction.MOB);
+        for(LivingEntity x:owner.level().getEntitiesOfClass(LivingEntity.class,
+                center.getBoundingBox().inflate(12),y->y!=owner&&y.isAlive())){
+            double dist=x.distanceTo(center);
+            float dmg=(float)Math.max(210*0.8,210*(1-dist/60.0));
+            if(x==center) dmg=210;
+            x.hurt(owner.damageSources().explosion(owner,owner),dmg);
+        }
+        particles(center,ParticleTypes.EXPLOSION_EMITTER,3,1);
     }
     public static void press(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,int mode){
         if(mode<1) mode=1;
@@ -253,8 +265,8 @@ public class Behaviors {
                     t.setCustomNameVisible(true); t.setGlowingTag(true);
                     NarutsakaSkill.msg(e,"Contador 5 min puesto sobre "+t.getName().getString()); } }
                 else { nukeMarks.keySet().forEach(u->{ Entity x=((ServerLevel)e.level()).getEntity(u);
-                    if(x!=null) e.level().explode(e,x.getX(),x.getY(),x.getZ(),6,Level.ExplosionInteraction.MOB); });
-                    nukeMarks.clear(); }
+                    if(x!=null) nukeExplode(e,x); });
+                    nukeMarks.clear(); nukeNames.clear(); }
             }
             case "ness" -> { if(t!=null) nessSteal(e,t); }
             case "aki" -> {
