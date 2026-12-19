@@ -51,6 +51,9 @@ public class Behaviors {
             NarutsakaSkill.msg(e,s.id+": buff activo "+(s.toggleDurationTicks()/20)+"s"); }
         else toggleUntil.remove(key);
         switch(s.id){
+            case "honekushi" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.REGENERATION,1220,4,false,false,true));
+                    healReal(e); NarutsakaSkill.msg(e,"Honekushi: regeneración activa 60s"); }
+                else e.removeEffect(MobEffects.REGENERATION); }
             case "neren" -> setFlight(e,on);
             case "michael" -> attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"michael_speed",on?7.0:0,
                     net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
@@ -60,6 +63,12 @@ public class Behaviors {
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS,"iraklis_tough",on?15:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); }
             default -> {}
         }
+    }
+    /** Cura de verdad: 5% de la vida máxima por segundo (mínimo 4), sin depender solo de heal(). */
+    static void healReal(LivingEntity e){
+        if(e.getHealth()>=e.getMaxHealth()) return;
+        float amount=Math.max(4f,e.getMaxHealth()*0.05f);
+        e.setHealth(Math.min(e.getMaxHealth(),e.getHealth()+amount));
     }
     static void applyBinArmor(LivingEntity e,boolean on){
         boolean noArmor=e.getItemBySlot(EquipmentSlot.HEAD).isEmpty()&&e.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
@@ -93,7 +102,9 @@ public class Behaviors {
                 if(on){ BlockPos p=e.blockPosition().below();
                     if(e.level().getBlockState(p).isAir()||e.level().getBlockState(p).is(Blocks.WATER))
                         e.level().setBlockAndUpdate(p,Blocks.FROSTED_ICE.defaultBlockState()); } }
-            case "honekushi" -> { if(on) e.heal(2); }
+            case "honekushi" -> { if(on){ // cura directa proporcional + efecto, cada segundo durante el toggle
+                    e.addEffect(new MobEffectInstance(MobEffects.REGENERATION,60,4,false,false,true));
+                    healReal(e); } }
             case "tsuki" -> { if(on) adapt(e); }
             case "kurt" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,40,4,false,false)); } }
             case "james" -> { if(on){ e.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING,40,0,false,false));
