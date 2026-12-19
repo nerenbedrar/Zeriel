@@ -12,7 +12,7 @@ import net.minecraft.world.entity.ai.attributes.*;
 public class Races {
     public static RegistrySupplier<ManasRace> KURO;
     public static class KuroRace extends TensuraRace {
-        public KuroRace(){ super(Difficulty.NORMAL); }
+        public KuroRace(){ super(Difficulty.INTERMEDIATE); }
         @Override public Pair<Double,Double> getBaseAuraRange(){ return Pair.of(5000.0,9000.0); }
         @Override public Pair<Double,Double> getBaseMagiculeRange(){ return Pair.of(5000.0,9000.0); }
         @Override public ResourceLocation getRaceIcon(){
