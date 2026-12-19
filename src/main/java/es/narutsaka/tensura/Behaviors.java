@@ -460,9 +460,14 @@ public class Behaviors {
         switch(pick){
             case 0 -> { ok=e.level().isNight(); req="de noche"; }
             case 1 -> { ok=!e.level().isNight(); req="de día"; }
-            case 2 -> { ok=hasItem(e,st->st.getItem().toString().contains("ore")); req="llevar un ore en bruto"; }
-            case 3 -> { ok=hasItem(e,st->st.is(net.minecraft.world.item.Items.DIAMOND)); req="llevar un diamante"; }
-            case 4 -> { ok=t.getHealth()<t.getMaxHealth()/2; req="que "+t.getName().getString()+" esté a menos de media vida"; }
+            case 2 -> { // bloque/mineral en bruto exacto: valen solo estos, listados todos con nombre e ID
+                String[] ids={"minecraft:raw_iron","minecraft:raw_copper","minecraft:raw_gold","tensura:raw_silver","tensura:magic_ore_shard"};
+                ok=hasItemId(e,ids);
+                req="llevar en el inventario 1 de estos minerales en bruto exactos (vale cualquiera): "+itemList(ids); }
+            case 3 -> { ok=hasItem(e,st->st.is(net.minecraft.world.item.Items.DIAMOND));
+                req="llevar en el inventario exactamente: "+itemList("minecraft:diamond")+" (no vale bloque de diamante ni herramientas de diamante)"; }
+            case 4 -> { ok=t.getHealth()<t.getMaxHealth()/2;
+                req="que "+t.getName().getString()+" esté a menos de media vida (ahora "+(int)t.getHealth()+"/"+(int)t.getMaxHealth()+", necesita bajar de "+(int)(t.getMaxHealth()/2)+")"; }
             default -> { ok=e.isInWater()||t.isInWater(); req="estar en el agua (tú o el mob)"; }
         }
         if(t instanceof Monster && pick==1){ ok=e.level().isNight(); req="de noche (es un monstruo)"; }
@@ -479,6 +484,19 @@ public class Behaviors {
     }
     static boolean hasItem(LivingEntity e,java.util.function.Predicate<ItemStack> pred){
         return e instanceof Player p&&p.getInventory().items.stream().anyMatch(pred);
+    }
+    /** ¿Lleva en el inventario alguno de estos ítems exactos por ID? */
+    static boolean hasItemId(LivingEntity e,String... ids){
+        return hasItem(e,st->{ var key=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem());
+            for(String id:ids) if(key!=null&&key.toString().equals(id)) return true; return false; });
+    }
+    /** Lista "Nombre exacto (mod:id), ..." solo de los ítems que existen en el pack. */
+    static String itemList(String... ids){
+        var out=new ArrayList<String>();
+        for(String id:ids) net.minecraft.core.registries.BuiltInRegistries.ITEM
+            .getOptional(ResourceLocation.parse(id))
+            .ifPresent(it->out.add(new ItemStack(it).getHoverName().getString()+" ("+id+")"));
+        return String.join(", ",out);
     }
     static Item itemById(String... ids){
         for(String id:ids){ var it=net.minecraft.core.registries.BuiltInRegistries.ITEM
