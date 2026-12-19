@@ -117,7 +117,7 @@ configurations {
 }
 
 dependencies {
-    implementation files("libs/tensura.jar","libs/manascore.jar")
+    implementation fileTree(dir:"libs", includes:["*.jar"])
     implementation "dev.architectury:architectury-neoforge:13.0.8"
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
