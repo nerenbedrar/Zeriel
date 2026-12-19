@@ -34,22 +34,39 @@ public class NarutsakaSkill extends Skill {
     }
     /** Cooldown en ticks por modo (1..n). */
     public int cooldownTicks(int mode){
+        // Cooldowns reales equilibrados (ticks; 20 = 1s). Se fuerzan en Behaviors con mapa propio.
         return switch(id){
-            case "aki" -> mode==1?10:100;
-            case "iraklis" -> mode==6?3600:mode==1?1200:120;
-            case "uraume" -> mode==3?300:mode==4?600:60;
-            case "neren" -> mode==1?600:mode==2?100:40;
-            case "nuke" -> mode==1?200:400;
-            case "michael" -> mode==1?100:60;
-            case "ness","nishio" -> 600;
-            case "tanaka" -> mode==2?1200:80;
-            case "james" -> mode==1?100:300;
-            case "bin" -> mode==1?400:80;
-            case "honekushi" -> mode==1?200:100;
-            case "sura","francisco" -> 160;
-            case "math" -> 200;
-            case "masachika" -> 400;
-            default -> 100;
+            case "aki" -> mode==1?20:100;              // metralleta 1s, disparo potente 5s
+            case "iraklis" -> switch(mode){case 1->2400;case 4->400;case 6->7200;default->200;}; // Alcmión
+            case "uraume" -> switch(mode){case 3->400;case 4->600;default->80;};
+            case "neren" -> mode==1?600:mode==2?200:100;
+            case "nuke" -> mode==1?400:600;
+            case "michael" -> mode==1?200:120;
+            case "ness","nishio" -> 1200;
+            case "tanaka" -> mode==2?1200:160;
+            case "james" -> mode==1?200:400;
+            case "bin" -> mode==1?600:160;
+            case "honekushi" -> mode==1?400:200;
+            case "sura" -> 100;
+            case "francisco" -> mode==1?400:300;
+            case "math" -> mode==1?400:200;
+            case "masachika" -> 600;
+            case "nikola" -> 200;
+            case "tsuki","kurt" -> 200;
+            default -> 200;
+        };
+    }
+    /** Duración máxima de toggles/buffs potentes (ticks); 0 = sin límite. */
+    public int toggleDurationTicks(){
+        return switch(id){
+            case "michael" -> 1200;   // x8 velocidad: 60s
+            case "honekushi" -> 1200; // regeneración: 60s
+            case "kurt" -> 1200;      // resistencia/espinas: 60s
+            case "bin" -> 2400;       // piel-armadura: 120s
+            case "iraklis" -> 2400;   // Alcmión trabajos: 120s
+            case "james" -> 2400;     // veneno/respiración: 120s
+            case "tsuki" -> 3600;     // adaptación: 180s
+            default -> 0;
         };
     }
     @Override public boolean canBeToggled(ManasSkillInstance i,LivingEntity e){ return toggle; }

@@ -32,8 +32,17 @@ public class Behaviors {
     static final Map<UUID,String> nukeNames=new HashMap<>();
     // Centros de bolas de hielo de Uraume (dimensión + posición), para la interacción con Sura.
     static final Set<String> iceBalls=Collections.synchronizedSet(new HashSet<>());
+    // Cooldowns forzados por nosotros (el de la instancia no se estaba aplicando entre ataques)
+    static final Map<String,Long> cooldownUntil=new HashMap<>();
+    static final Map<UUID,Long> globalCooldownUntil=new HashMap<>();
+    static final Map<String,Long> toggleUntil=new HashMap<>();
+    static final Map<UUID,Double> cerberoBaseEP=new HashMap<>();
 
     public static void toggle(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,boolean on){
+        String key=e.getUUID()+":"+s.id;
+        if(on&&s.toggleDurationTicks()>0){ toggleUntil.put(key,e.level().getGameTime()+s.toggleDurationTicks());
+            NarutsakaSkill.msg(e,s.id+": buff activo "+(s.toggleDurationTicks()/20)+"s"); }
+        else toggleUntil.remove(key);
         switch(s.id){
             case "neren" -> setFlight(e,on);
             case "michael" -> attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"michael_speed",on?7.0:0,
@@ -65,6 +74,12 @@ public class Behaviors {
     }
     public static void tick(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e){
         if(e.tickCount%20!=0) return;
+        // Buffs potentes con duración: al caducar se apaga el toggle de verdad
+        String tkey=e.getUUID()+":"+s.id;
+        if(i.isToggled()&&toggleUntil.containsKey(tkey)&&e.level().getGameTime()>=toggleUntil.get(tkey)){
+            toggleUntil.remove(tkey); i.setToggled(false); toggle(s,i,e,false);
+            NarutsakaSkill.msg(e,s.id+": buff terminado");
+        }
         boolean on=i.isToggled();
         switch(s.id){
             case "neren" -> { setFlight(e,true);
@@ -94,6 +109,8 @@ public class Behaviors {
         if(s.id.equals("iraklis")&&cerberoUntil.getOrDefault(e.getUUID(),0L)<e.level().getGameTime()
                 &&cerberoUntil.containsKey(e.getUUID())){
             cerberoUntil.remove(e.getUUID());
+            Double base=cerberoBaseEP.remove(e.getUUID());
+            if(base!=null&&base>0) EnergyHelper.setBaseMaxEP(e,base); // EP temporal: vuelve a su valor
             e.addEffect(new MobEffectInstance(MobEffects.WEAKNESS,600,9));
             e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,600,4));
             NarutsakaSkill.msg(e,"Cerbero terminó: fatiga X");
@@ -138,8 +155,13 @@ public class Behaviors {
     }
     public static void press(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,int mode){
         if(mode<1) mode=1;
-        if(i.onCoolDown(mode-1)){ NarutsakaSkill.msg(e,"Cooldown: "+(i.getCoolDown(mode-1)/20+1)+"s"); return; }
+        long now=e.level().getGameTime();
+        String ckey=e.getUUID()+":"+s.id+":"+mode;
+        long ready=Math.max(cooldownUntil.getOrDefault(ckey,0L),globalCooldownUntil.getOrDefault(e.getUUID(),0L));
+        if(now<ready){ NarutsakaSkill.msg(e,"Cooldown: "+((ready-now)/20+1)+"s"); return; }
         if(!s.pay(e,i,mode)) return;
+        cooldownUntil.put(ckey,now+s.cooldownTicks(mode));
+        globalCooldownUntil.put(e.getUUID(),now+15); // mínimo entre ataques de cualquier skill
         i.setCoolDown(mode-1,s.cooldownTicks(mode));
         s.addMasteryPoint(i,e);
         LivingEntity t=NarutsakaSkill.target(e,32);
@@ -235,8 +257,11 @@ public class Behaviors {
                             e.level().destroyBlock(pos.offset(x,y,z).relative(e.getDirection(),z),true,e); }
                     case 4 -> { if(t!=null){ t.hurt(e.damageSources().mobAttack(e),2);
                         if(R.nextDouble()<0.10) stealRandom(e,t); } }
-                    case 6 -> { EnergyHelper.multiplyMaxEP(e,8); cerberoUntil.put(e.getUUID(),e.level().getGameTime()+3600);
-                        NarutsakaSkill.msg(e,"Cerbero: x8 EP/magiculas 3 min"); }
+                    case 6 -> { if(!cerberoBaseEP.containsKey(e.getUUID()))
+                            cerberoBaseEP.put(e.getUUID(),EnergyHelper.getBaseMaxEP(e));
+                        EnergyHelper.multiplyMaxEP(e,8);
+                        cerberoUntil.put(e.getUUID(),e.level().getGameTime()+3600);
+                        NarutsakaSkill.msg(e,"Cerbero: EP x8 temporal durante 3 min, luego fatiga X"); }
                 }
             }
             case "michael" -> {

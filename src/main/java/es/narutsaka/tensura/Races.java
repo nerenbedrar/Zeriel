@@ -38,7 +38,19 @@ public class Races {
         try{
             var cfg=io.github.manasmods.manascore.config.ConfigRegistry
                 .getConfig(io.github.manasmods.tensura.config.ReincarnationConfig.class);
-            if(cfg==null||cfg.Races==null) return;
+            if(cfg==null) return;
+            // Las 19 Unique de Narutsaka en el pool de reencarnación (como cualquier otra Unique)
+            if(cfg.Skills!=null){
+                String[] ids={"neren","nishio","honekushi","sura","nikola","francisco","tsuki","uraume",
+                    "iraklis","michael","math","kurt","tanaka","nuke","ness","aki","james","masachika","bin"};
+                for(String n:ids){ String sid=NarutsakaTensura.MODID+":"+n;
+                    if(cfg.Skills.startingSkills!=null&&!cfg.Skills.startingSkills.contains(sid))
+                        cfg.Skills.startingSkills.add(sid);
+                    if(cfg.Skills.secondSkills!=null&&!cfg.Skills.secondSkills.contains(sid))
+                        cfg.Skills.secondSkills.add(sid);
+                }
+            }
+            if(cfg.Races==null) return;
             String id=NarutsakaTensura.MODID+":kuro";
             for(var list:new java.util.List[]{cfg.Races.startingRaces,cfg.Races.randomRaces,
                     cfg.Races.reincarnationRaces,cfg.Races.reincarnationRandomRaces,
