@@ -14,7 +14,18 @@ public class SkillItem extends Item {
     public SkillItem(String skillId){ super(new Item.Properties().stacksTo(1)); this.skillId=skillId; }
     @Override public void appendHoverText(ItemStack stack,Item.TooltipContext ctx,
             java.util.List<Component> lines,net.minecraft.world.item.TooltipFlag flag){
-        lines.add(Component.translatable("narutsaka_tensura.skill."+skillId+".description"));
+        // Descripción entera, envuelta en líneas cortas para que no se corte en pantalla
+        String desc=net.minecraft.network.chat.Component.translatable(
+            "narutsaka_tensura.skill."+skillId+".description").getString();
+        for(String part:desc.split("\n")){
+            StringBuilder line=new StringBuilder();
+            for(String w:part.split(" ")){
+                if(line.length()+w.length()+1>42){ lines.add(Component.literal(line.toString())); line=new StringBuilder(); }
+                if(line.length()>0) line.append(' ');
+                line.append(w);
+            }
+            if(line.length()>0) lines.add(Component.literal(line.toString()));
+        }
         lines.add(Component.translatable("narutsaka_tensura.item.use"));
     }
     @Override public InteractionResultHolder<ItemStack> use(Level level,Player player,InteractionHand hand){
