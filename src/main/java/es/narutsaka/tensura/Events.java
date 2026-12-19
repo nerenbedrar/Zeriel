@@ -6,6 +6,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.Commands;
 import net.neoforged.neoforge.event.entity.living.*;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import java.util.*;
@@ -20,6 +23,13 @@ public class Events {
             .map(i->i.isToggled()).orElse(false);
     }
     public static void register(){
+        // Math fiable: comando /mathuse <resultado> (el chat !math sigue como respaldo)
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent ev)->{
+            ev.getDispatcher().register(Commands.literal("mathuse")
+                .then(Commands.argument("resultado",IntegerArgumentType.integer())
+                    .executes(ctx->{ Behaviors.mathAnswerCheck(ctx.getSource().getPlayerOrException(),
+                        String.valueOf(IntegerArgumentType.getInteger(ctx,"resultado"))); return 1; })));
+        });
         // Kurt espinas X + Tsuki adaptación 1% por golpe + Bin shield espinas
         NeoForge.EVENT_BUS.addListener((LivingDamageEvent.Post ev)->{
             LivingEntity victim=ev.getEntity();
@@ -46,12 +56,8 @@ public class Events {
                 if(t!=null) t.hurt(ev.getEntity().damageSources().mobAttack(ev.getEntity()),350);
             }
             // Uraume bola de hielo + Sura: click con Sura cerca de hielo packed explota diámetro 15
-            if(has(ev.getEntity(),"sura")&&!ev.getLevel().isClientSide){
-                var pos=NarutsakaSkill.blockTarget(ev.getEntity(),20).getBlockPos();
-                if(ev.getLevel().getBlockState(pos).is(net.minecraft.world.level.block.Blocks.PACKED_ICE))
-                    ev.getLevel().explode(ev.getEntity(),pos.getX(),pos.getY(),pos.getZ(),7.5f,
-                        net.minecraft.world.level.Level.ExplosionInteraction.MOB);
-            }
+            if(has(ev.getEntity(),"sura")&&!ev.getLevel().isClientSide)
+                Behaviors.explodeIceBallNear(ev.getEntity());
         });
         NeoForge.EVENT_BUS.addListener((LivingDeathEvent ev)->{
             if(ev.getEntity() instanceof Player p){
@@ -68,16 +74,12 @@ public class Events {
         NeoForge.EVENT_BUS.addListener((ServerChatEvent ev)->{
             String m=ev.getMessage().getString().trim();
             Player p=ev.getPlayer();
-            if(m.startsWith("!math ")){
-                String ans=Behaviors.mathAnswer.remove(p.getUUID());
-                if(ans!=null&&ans.equals(m.substring(6).trim())){
-                    SkillAPI.getSkillsFrom(p).getSkill(ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,"math"))
-                    .ifPresent(inst->{ int n=inst.getOrCreateTag().getInt("copy_count");
-                        for(int k=0;k<n;k++){ String id=inst.getOrCreateTag().getString("copy_"+k);
-                            var sk=SkillAPI.getSkillRegistry().get(ResourceLocation.parse(id));
-                            if(sk!=null) SkillAPI.getSkillsFrom(p).learnSkill(sk); }
-                        NarutsakaSkill.msg(p,"Math correcto: skills copiadas activas"); });
-                } else NarutsakaSkill.msg(p,"Math incorrecto");
+            if(m.toLowerCase().startsWith("!math ")||m.toLowerCase().startsWith("math ")){
+                Behaviors.mathAnswerCheck(p,m.substring(m.indexOf(' ')+1));
+                ev.setCanceled(true);
+            } else if(Behaviors.mathAnswer.containsKey(p.getUUID())&&m.matches("-?\\d+")){
+                // con ejercicio activo, escribir solo el número también vale
+                Behaviors.mathAnswerCheck(p,m);
                 ev.setCanceled(true);
             } else if(m.startsWith("!")&&has(p,"nikola")){
                 String cmd=m.substring(1);

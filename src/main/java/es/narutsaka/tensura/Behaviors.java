@@ -30,6 +30,8 @@ public class Behaviors {
     static final Map<UUID,SimpleContainer> storages=new HashMap<>();
     static final Map<UUID,UUID> controlled=new HashMap<>();
     static final Map<UUID,String> nukeNames=new HashMap<>();
+    // Centros de bolas de hielo de Uraume (dimensión + posición), para la interacción con Sura.
+    static final Set<String> iceBalls=Collections.synchronizedSet(new HashSet<>());
 
     public static void toggle(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,boolean on){
         switch(s.id){
@@ -176,6 +178,8 @@ public class Behaviors {
                 else if(t!=null) t.heal(t.getMaxHealth());
             }
             case "sura" -> {
+                // Interacción Sura-Uraume: gas/butano contra la bola de hielo = explosión diámetro 15.
+                if(explodeIceBallNear(e)){ NarutsakaSkill.msg(e,"Sura + bola de hielo de Uraume: ¡explosión!"); break; }
                 if(mode==1){ e.setDeltaMovement(e.getLookAngle().scale(1.2).add(0,0.4,0));
                     gasCloud(e,false); }
                 else { gasCloud(e,true);
@@ -210,7 +214,8 @@ public class Behaviors {
                     particles(e,ParticleTypes.SNOWFLAKE,60,2);
                     for(int x=-2;x<=2;x++)for(int y=0;y<=3;y++)for(int z=-2;z<=2;z++)
                         if(x*x+z*z<=5) e.level().setBlockAndUpdate(pos.offset(x,y,z),Blocks.PACKED_ICE.defaultBlockState());
-                    NarutsakaSkill.msg(e,"Bola de hielo: si Sura la ataca explota (diámetro 15)"); }
+                    iceBalls.add(e.level().dimension().location()+"|"+pos.getX()+"|"+(pos.getY()+1)+"|"+pos.getZ());
+                    NarutsakaSkill.msg(e,"Bola de hielo: si Sura la ataca con gas/butano explota (diámetro 15)"); }
             }
             case "iraklis" -> {
                 switch(mode){
@@ -246,10 +251,14 @@ public class Behaviors {
                 if(mode==1){ if(t!=null){ var skills=SkillAPI.getSkillsFrom(t).getLearnedSkills();
                     int n=0; for(var inst:skills){ if(n>=5)break; tag.putString("copy_"+n++,inst.getSkillId().toString()); }
                     tag.putInt("copy_count",n); NarutsakaSkill.msg(e,"Copiadas "+n+" skills"); } }
-                else { int a=2+R.nextInt(20),b=2+R.nextInt(20);
+                else { int n=tag.getInt("copy_count");
+                    if(n<=0){ NarutsakaSkill.msg(e,"Math: primero usa Copy (Set1) sobre un mob con skills"); break; }
+                    int diff=n<=2?20:n<=4?60:120;
+                    int a=2+R.nextInt(diff),b=2+R.nextInt(diff);
                     mathAnswer.put(e.getUUID(),String.valueOf(a+b));
+                    tag.putInt("math_answer",a+b); tag.putLong("math_until",e.level().getGameTime()+6000);
                     if(e instanceof Player p) p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "Math: responde en chat !math <resultado> de "+a+" + "+b),false); }
+                        "Math ("+n+" skills copiadas): "+a+" + "+b+" = ?  ->  escribe /mathuse <resultado>  (o !math <resultado> en chat)"),false); }
             }
             case "tanaka" -> {
                 if(mode==1) NarutsakaSkill.around(e,10).forEach(x->x.setDeltaMovement(e.getLookAngle().scale(2).add(0,0.6,0)));
@@ -271,10 +280,10 @@ public class Behaviors {
             case "ness" -> { if(t!=null) nessSteal(e,t); }
             case "aki" -> {
                 if(mode==1){ for(int k=0;k<5;k++) shoot(e,6,3); }
-                else { boolean head=t!=null&&e.getEyeY()>t.getEyeY()-0.3;
-                    if(t!=null){ if(head&&R.nextBoolean()) t.hurt(e.damageSources().mobAttack(e),10000);
-                        else t.hurt(e.damageSources().mobAttack(e),60); }
-                    NarutsakaSkill.msg(e,"Sniper (FOV: usa zoom de OptiFine/zoom mod)"); }
+                else { // disparo potente simple: proyectil rápido de gran daño, sin instakill ni FOV
+                    shoot(e,60,5);
+                    beamParticles(e,ParticleTypes.CRIT);
+                    NarutsakaSkill.msg(e,"Aki: disparo potente"); }
             }
             case "james" -> {
                 if(mode==1){ if(t!=null){ tentacleLine(e,t);
@@ -297,6 +306,51 @@ public class Behaviors {
                 particles(e,ParticleTypes.CRIT,40,1); NarutsakaSkill.msg(e,"Kurt: resistencia y espinas X"); }
             default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
         }
+    }
+    /** Busca una bola de hielo de Uraume en la línea de mira (o cerca) y la hace explotar: diámetro 15. */
+    static boolean explodeIceBallNear(LivingEntity e){
+        Vec3 from=e.getEyePosition(), dir=e.getLookAngle();
+        // 1) bolas registradas por Uraume
+        for(String key:new ArrayList<>(iceBalls)){
+            String[] parts=key.split("\\|");
+            if(parts.length!=4||!parts[0].equals(e.level().dimension().location().toString())) continue;
+            Vec3 c=new Vec3(Integer.parseInt(parts[1])+0.5,Integer.parseInt(parts[2])+0.5,Integer.parseInt(parts[3])+0.5);
+            Vec3 rel=c.subtract(from); double along=rel.dot(dir);
+            double perp=rel.subtract(dir.scale(Math.max(0,along))).length();
+            if((along>0&&along<40&&perp<4)||e.position().distanceTo(c)<8){
+                iceBalls.remove(key);
+                e.level().explode(e,c.x,c.y,c.z,7.5f,Level.ExplosionInteraction.MOB);
+                return true;
+            }
+        }
+        // 2) respaldo: cualquier packed ice en la línea de mira (bolas de antes de reiniciar)
+        var hit=NarutsakaSkill.blockTarget(e,40); BlockPos pos=hit.getBlockPos();
+        if(e.level().getBlockState(pos).is(Blocks.PACKED_ICE)){
+            e.level().explode(e,pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5,7.5f,Level.ExplosionInteraction.MOB);
+            return true;
+        }
+        return false;
+    }
+    /** Respuesta de Math (comando /mathuse o chat !math): al acertar aprende las copiadas. */
+    public static void mathAnswerCheck(Player p,String given){
+        var opt=SkillAPI.getSkillsFrom(p).getSkill(ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,"math"));
+        if(opt.isEmpty()){ NarutsakaSkill.msg(p,"Math: no tienes la skill Math"); return; }
+        var inst=opt.get(); CompoundTag tag=inst.getOrCreateTag();
+        String expected=mathAnswer.get(p.getUUID());
+        if(expected==null&&tag.contains("math_answer")) expected=String.valueOf(tag.getInt("math_answer"));
+        if(expected==null){ p.displayClientMessage(net.minecraft.network.chat.Component.literal(
+            "Math: no hay ejercicio activo. Usa Math Set2 (Use) primero."),false); return; }
+        if(!expected.equals(given.trim())){
+            p.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                "Math incorrecto, inténtalo otra vez con /mathuse <resultado>"),false); return; }
+        mathAnswer.remove(p.getUUID()); tag.remove("math_answer");
+        int n=tag.getInt("copy_count"); int learned=0;
+        for(int k=0;k<n;k++){ String id=tag.getString("copy_"+k);
+            if(id.isEmpty()) continue;
+            var sk=SkillAPI.getSkillRegistry().get(ResourceLocation.parse(id));
+            if(sk!=null){ SkillAPI.getSkillsFrom(p).learnSkill(sk); learned++; } }
+        p.displayClientMessage(net.minecraft.network.chat.Component.literal(
+            "Math correcto: "+learned+" skills copiadas activas y listas para usar"),false);
     }
     static void particles(Entity e,net.minecraft.core.particles.ParticleOptions p,int n,double spread){
         if(e.level() instanceof ServerLevel sl)
