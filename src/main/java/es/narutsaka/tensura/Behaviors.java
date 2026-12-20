@@ -35,9 +35,15 @@ public class Behaviors {
     static final Map<UUID,Long> nukeMarks=new HashMap<>(), cerberoUntil=new HashMap<>();
     static final Map<UUID,String> mathAnswer=new HashMap<>();
     static final Map<UUID,SimpleContainer> storages=new HashMap<>();
-    static final Map<UUID,UUID> controlled=new HashMap<>(); // dueño (Masachika) -> mob controlado/amigo
+    static final Map<UUID,Set<UUID>> controlled=new HashMap<>(); // dueño (Masachika) -> mobs controlados/amigos
     /** Dueño de un mob controlado por Brainhair, o null si no está controlado. */
-    static UUID controllerOf(UUID mob){ for(var en:controlled.entrySet()) if(en.getValue().equals(mob)) return en.getKey(); return null; }
+    static UUID controllerOf(UUID mob){ for(var en:controlled.entrySet()) if(en.getValue().contains(mob)) return en.getKey(); return null; }
+    static boolean sameController(UUID a,UUID b){
+        UUID ca=controllerOf(a); return ca!=null&&ca.equals(controllerOf(b));
+    }
+    // Aki: balas minibloque de hierro (proyectil -> dano) y dueno
+    static final Map<UUID,Float> akiShots=new HashMap<>();
+    static final Map<UUID,UUID> akiShotOwner=new HashMap<>();
     /** Un controlado/amigo de Masachika jamás tiene a su dueño como objetivo ni como agresor recordado. */
     static void pacifyTowardsOwner(Mob m,UUID owner){
         if(m.getTarget()!=null&&m.getTarget().getUUID().equals(owner)) m.setTarget(null);
@@ -212,9 +218,13 @@ public class Behaviors {
         if(now<ready){ NarutsakaSkill.msg(e,"Cooldown: "+((ready-now)/20+1)+"s"); return; }
         if(!s.pay(e,i,mode)) return;
         cooldownUntil.put(ckey,now+s.cooldownTicks(mode));
-        globalCooldownUntil.put(e.getUUID(),now+15); // mínimo entre ataques de cualquier skill
-        i.setCoolDown(mode-1,s.cooldownTicks(mode));
+        globalCooldownUntil.put(e.getUUID(),now+5); // minimo entre ataques de cualquier skill
+        // OJO: setCoolDown(ticks, modo), en ese orden (verificado en el jar de
+        // ManasCore y en BlackFlameSkill de Tensura). Al reves no se mostraba
+        // el cooldown donde la skill y la lista ni se tocaba.
+        i.setCoolDown(s.cooldownTicks(mode),mode-1);
         s.addMasteryPoint(i,e);
+        boolean[] effect={true}; // si queda false: cooldown de 1s y reembolso
         LivingEntity t=NarutsakaSkill.target(e,32);
         switch(s.id){
             case "neren" -> {
@@ -234,8 +244,10 @@ public class Behaviors {
                     particles(e,ParticleTypes.SNOWFLAKE,40,1);
                 } else if(mode==2){ // cambio de cuerpo con clon
                     List<UUID> list=clones.getOrDefault(e.getUUID(),List.of());
+                    boolean swapped=false;
                     for(UUID u:list){ Entity c=((ServerLevel)e.level()).getEntity(u);
-                        if(c!=null){ Vec3 a=e.position(),b=c.position(); e.teleportTo(b.x,b.y,b.z); c.teleportTo(a.x,a.y,a.z); break; } }
+                        if(c!=null){ Vec3 a=e.position(),b=c.position(); e.teleportTo(b.x,b.y,b.z); c.teleportTo(a.x,a.y,a.z); swapped=true; break; } }
+                    if(!swapped){ effect[0]=false; NarutsakaSkill.msg(e,"Neren: no tienes clon para cambiar de cuerpo"); }
                 } else if(e instanceof ServerPlayer p){ // storage 540 (10 páginas de 54, ver README)
                     SimpleContainer c=storages.computeIfAbsent(p.getUUID(),k->new SimpleContainer(540));
                     p.openMenu(new net.minecraft.world.SimpleMenuProvider((id,inv,pl)->
@@ -243,12 +255,14 @@ public class Behaviors {
                         net.minecraft.network.chat.Component.literal("Interdimensional Storage 540")));
                 }
             }
-            case "nishio" -> { if(t!=null) stealToDisc(e,t); else NarutsakaSkill.msg(e,"Apunta a un mob con skills"); }
+            case "nishio" -> { if(t!=null) effect[0]=stealToDisc(e,t);
+                else { effect[0]=false; NarutsakaSkill.msg(e,"Apunta a un mob con skills"); } }
             case "honekushi" -> {
                 if(mode==1&&e instanceof Player p){ ItemStack bone=new ItemStack(Items.BONE_LANCE.get());
                     bone.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Lanza de huesos (350)"));
                     p.getInventory().add(bone); }
                 else if(t!=null) t.heal(t.getMaxHealth());
+                else { effect[0]=false; NarutsakaSkill.msg(e,"Honekushi: apunta a quien curar"); }
             }
             case "sura" -> {
                 // Interacción Sura-Uraume: gas/butano contra la bola de hielo = explosión diámetro 15.
@@ -266,18 +280,21 @@ public class Behaviors {
                     bovified.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(a.getUUID());
                     attr(a,net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE,"bovify",a.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)*40,
                         net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); n++; }
+                    if(n==0) effect[0]=false;
                     NarutsakaSkill.msg(e,"Bovificados: "+n); }
-                else if(t!=null){ for(UUID u:bovified.getOrDefault(e.getUUID(),List.of())){
+                else if(t!=null&&!bovified.getOrDefault(e.getUUID(),List.of()).isEmpty()){
+                    for(UUID u:bovified.getOrDefault(e.getUUID(),List.of())){
                     Entity a=((ServerLevel)e.level()).getEntity(u);
                     if(a instanceof Mob m){ m.setTarget(t); m.setDeltaMovement(t.position().subtract(m.position()).normalize().scale(1.2)); } } }
+                else { effect[0]=false; NarutsakaSkill.msg(e,"Francisco: apunta a un enemigo con bovificados listos"); }
             }
             case "uraume" -> {
                 if(mode==1){ beamParticles(e,ParticleTypes.SPLASH); beamParticles(e,ParticleTypes.BUBBLE);
                     if(t!=null){ t.hurt(e.damageSources().drown(),10); t.setDeltaMovement(e.getLookAngle().scale(1.5));
-                        particles(t,ParticleTypes.SPLASH,60,1); } }
+                        particles(t,ParticleTypes.SPLASH,60,1); } else effect[0]=false; }
                 else if(mode==2){ beamParticles(e,ParticleTypes.SNOWFLAKE);
                     if(t!=null){ t.hurt(e.damageSources().freeze(),18); t.setTicksFrozen(200);
-                        particles(t,ParticleTypes.SNOWFLAKE,80,1); } }
+                        particles(t,ParticleTypes.SNOWFLAKE,80,1); } else effect[0]=false; }
                 else if(mode==3){ for(int k=0;k<40;k++){ var arrow=new Arrow(e.level(),e,e.getMainHandItem(),null);
                     arrow.moveTo(e.getX()+(R.nextDouble()-0.5)*16,e.getY()+12,e.getZ()+(R.nextDouble()-0.5)*16);
                     arrow.setDeltaMovement(0,-1.5,0); arrow.setBaseDamage(8); e.level().addFreshEntity(arrow); }
@@ -307,7 +324,7 @@ public class Behaviors {
                         for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=0;z<8;z++)
                             e.level().destroyBlock(pos.offset(x,y,z).relative(e.getDirection(),z),true,e); }
                     case 4 -> { if(t!=null){ t.hurt(e.damageSources().mobAttack(e),2);
-                        if(R.nextDouble()<0.10) stealRandom(e,t); } }
+                        if(R.nextDouble()<0.10) stealRandom(e,t); } else effect[0]=false; }
                     case 6 -> { if(!cerberoBaseEP.containsKey(e.getUUID()))
                             cerberoBaseEP.put(e.getUUID(),EnergyHelper.getBaseMaxEP(e));
                         EnergyHelper.multiplyMaxEP(e,8);
@@ -320,7 +337,8 @@ public class Behaviors {
                     boolean killed=t.hurt(e.damageSources().mobAttack(e),30)&&(!t.isAlive()||hp<=30);
                     if(hp<=30&&t.isAlive()) t.kill(); // la patada remata: se convierte en tesoro
                     if(killed||hp<=30) michaelDrops(e,t);
-                    else NarutsakaSkill.msg(e,"Michael: la patada solo convierte si mata"); } }
+                    else NarutsakaSkill.msg(e,"Michael: la patada solo convierte si mata"); }
+                    else { effect[0]=false; NarutsakaSkill.msg(e,"Michael: apunta a un enemigo"); } }
                 else { Vec3 look=e.getLookAngle();
                     Vec3 dir=new Vec3(look.x,0,look.z).normalize(); // dash horizontal, misma Y
                     Vec3 start=e.position();
@@ -332,16 +350,24 @@ public class Behaviors {
             case "math" -> {
                 CompoundTag tag=i.getOrCreateTag();
                 if(mode==1){ if(t!=null){ var skills=SkillAPI.getSkillsFrom(t).getLearnedSkills();
-                    int n=0; for(var inst:skills){ if(n>=5)break; tag.putString("copy_"+n++,inst.getSkillId().toString()); }
-                    tag.putInt("copy_count",n); NarutsakaSkill.msg(e,"Copiadas "+n+" skills"); } }
-                else { int n=tag.getInt("copy_count");
-                    if(n<=0){ NarutsakaSkill.msg(e,"Math: primero usa Copy (Set1) sobre un mob con skills"); break; }
-                    int diff=n<=2?20:n<=4?60:120;
+                    int n=0; for(var inst:skills){ if(n>=5)break;
+                        if(inst.getSkillId().toString().equals("narutsaka_tensura:math")) continue;
+                        tag.putString("copy_"+n++,inst.getSkillId().toString()); }
+                    tag.putInt("copy_count",n); tag.remove("math_unlocked");
+                    if(n==0) effect[0]=false;
+                    NarutsakaSkill.msg(e,"Copiadas "+n+" skills (Set2 Use: ejercicio; Set3: usar las 5 a la vez)");
+                    } else { effect[0]=false; NarutsakaSkill.msg(e,"Math: apunta a un mob con skills"); } }
+                else if(mode==2){ int n=tag.getInt("copy_count");
+                    if(n<=0){ effect[0]=false; NarutsakaSkill.msg(e,"Math: primero usa Copy (Set1) sobre un mob con skills"); }
+                    else { int diff=n<=2?20:n<=4?60:120;
                     int a=2+R.nextInt(diff),b=2+R.nextInt(diff);
                     mathAnswer.put(e.getUUID(),String.valueOf(a+b));
                     tag.putInt("math_answer",a+b); tag.putLong("math_until",e.level().getGameTime()+6000);
                     if(e instanceof Player p) p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "Math ("+n+" skills copiadas): "+a+" + "+b+" = ?  ->  escribe /mathuse <resultado>  (o !math <resultado> en chat)"),false); }
+                        "Math ("+n+" skills copiadas): "+a+" + "+b+" = ?  ->  escribe /mathuse <resultado>  (o !math <resultado> en chat). Al acertar se desbloquean en el slot de Math, sin aprenderlas."),false); } }
+                else { // Set3: usar las 5 copiadas de ataque a la vez desde el slot de Math, sin aprenderlas
+                    effect[0]=mathUseAll(e,i,tag);
+                }
             }
             case "tanaka" -> {
                 if(mode==1) NarutsakaSkill.around(e,10).forEach(x->x.setDeltaMovement(e.getLookAngle().scale(2).add(0,0.6,0)));
@@ -355,35 +381,37 @@ public class Behaviors {
                     nukeNames.put(t.getUUID(),t.getName().getString());
                     t.setCustomName(net.minecraft.network.chat.Component.literal("\u2622 5:00"));
                     t.setCustomNameVisible(true); t.setGlowingTag(true);
-                    NarutsakaSkill.msg(e,"Contador 5 min puesto sobre "+t.getName().getString()); } }
-                else { nukeMarks.keySet().forEach(u->{ Entity x=((ServerLevel)e.level()).getEntity(u);
+                    NarutsakaSkill.msg(e,"Contador 5 min puesto sobre "+t.getName().getString()); }
+                    else { effect[0]=false; NarutsakaSkill.msg(e,"Nuke: apunta a un enemigo"); } }
+                else { if(nukeMarks.isEmpty()) effect[0]=false;
+                    nukeMarks.keySet().forEach(u->{ Entity x=((ServerLevel)e.level()).getEntity(u);
                     if(x!=null) nukeExplode(e,x); });
                     nukeMarks.clear(); nukeNames.clear(); }
             }
-            case "ness" -> { if(t!=null) nessSteal(e,t); }
+            case "ness" -> { if(t!=null) effect[0]=nessSteal(e,t);
+                else { effect[0]=false; NarutsakaSkill.msg(e,"Ness: apunta a un mob"); } }
             case "aki" -> {
-                if(mode==1){ for(int k=0;k<5;k++) shoot(e,6,3); }
-                else { // disparo potente simple: proyectil rápido de gran daño, sin instakill ni FOV
-                    shoot(e,60,5);
+                // Balas como minibloques de hierro (nota de Izan), no flechas.
+                if(mode==1){ for(int k=0;k<5;k++) shootIronBullet(e,6,3.2f,k); }
+                else { shootIronBullet(e,60,5.5f,0);
                     beamParticles(e,ParticleTypes.CRIT);
-                    NarutsakaSkill.msg(e,"Aki: disparo potente"); }
+                    NarutsakaSkill.msg(e,"Aki: disparo potente (minibloque de hierro)"); }
             }
             case "james" -> {
                 if(mode==1){ if(t!=null){ tentacleLine(e,t);
                     t.teleportTo(e.getX()+e.getLookAngle().x*2,e.getY(),e.getZ()+e.getLookAngle().z*2);
                     t.addEffect(new MobEffectInstance(MobEffects.POISON,100,2));
-                    particles(t,ParticleTypes.ITEM_SLIME,50,1); } }
+                    particles(t,ParticleTypes.ITEM_SLIME,50,1); }
+                    else { effect[0]=false; NarutsakaSkill.msg(e,"James: apunta a un enemigo"); } }
                 else { particles(e,ParticleTypes.ITEM_SLIME,120,4);
                     NarutsakaSkill.around(e,8).forEach(x->{ x.addEffect(new MobEffectInstance(MobEffects.POISON,200,3));
                         tentacleLine(e,x); }); }
             }
-            case "masachika" -> { if(t instanceof Mob m){ controlled.put(e.getUUID(),m.getUUID());
-                m.setTarget(null); m.setLastHurtByMob(null); // al hacerse amigo deja de atacarte en el acto
-                if(m instanceof net.minecraft.world.entity.TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
-                NarutsakaSkill.msg(e,"Brainhair: controlas a "+m.getName().getString()+" (te sigue, ataca tu objetivo y no puede atacarte)"); } }
+            case "masachika" -> { effect[0]=masachikaControl(e,t); }
             case "bin" -> {
                 if(mode==1) e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,4));
                 else if(t!=null) t.hurt(e.damageSources().magic(),90);
+                else { effect[0]=false; NarutsakaSkill.msg(e,"Bin: apunta a un enemigo"); }
             }
             case "tsuki" -> { adapt(e); particles(e,ParticleTypes.ENCHANT,60,1);
                 NarutsakaSkill.msg(e,"Adaptación: mastery subiendo con los golpes"); }
@@ -394,18 +422,18 @@ public class Behaviors {
                         oiledUntil.put(t.getUUID(),e.level().getGameTime()+100); // 5s recibiendo mas dano
                         particles(t,ParticleTypes.FALLING_WATER,40,0.6);
                         NarutsakaSkill.msg(e,"Ace: "+t.getName().getString()+" aceitado 5s (recibe +50% dano)");
-                    } else NarutsakaSkill.msg(e,"Ace: apunta a un enemigo"); }
-                else oilFloor(e);
+                    } else { effect[0]=false; NarutsakaSkill.msg(e,"Ace: apunta a un enemigo"); } }
+                else effect[0]=oilFloor(e)>0;
             }
-            case "ari" -> ariSummon(e);
+            case "ari" -> effect[0]=ariSummon(e);
             case "drew" -> {
                 if(mode==1){ if(t!=null&&e.distanceTo(t)<=20){ t.hurt(e.damageSources().mobAttack(e),10);
                         Vec3 pull=e.position().subtract(t.position()).normalize().scale(1.6);
                         t.setDeltaMovement(pull.x,0.45,pull.z); t.hurtMarked=true;
                         particles(t,ParticleTypes.HAPPY_VILLAGER,40,1);
                         NarutsakaSkill.msg(e,"Drew: latigo beanstalk, "+t.getName().getString()+" atraido");
-                    } else NarutsakaSkill.msg(e,"Drew: apunta a un enemigo a 20 bloques o menos"); }
-                else drewNutrients(e);
+                    } else { effect[0]=false; NarutsakaSkill.msg(e,"Drew: apunta a un enemigo a 20 bloques o menos"); } }
+                else effect[0]=drewNutrients(e);
             }
             case "grate" -> {
                 if(t!=null){ float self=e.getMaxHealth()*(0.10f+R.nextFloat()*0.10f); // 10-20% de su vida
@@ -414,7 +442,7 @@ public class Behaviors {
                     beamParticles(e,ParticleTypes.CRIT);
                     t.hurt(e.damageSources().mobAttack(e),dmg);
                     NarutsakaSkill.msg(e,"Grate: disparo colateral ("+(int)dmg+" de dano, te cuesta "+(int)self+" de vida)");
-                } else NarutsakaSkill.msg(e,"Grate: apunta a un enemigo");
+                } else { effect[0]=false; NarutsakaSkill.msg(e,"Grate: apunta a un enemigo"); }
             }
             case "kuro_ultimate" -> {
                 if(mode==1){ int n=pacifyHostiles(e);
@@ -424,6 +452,93 @@ public class Behaviors {
             }
             default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
         }
+        if(!effect[0]){
+            // Sin efecto: cooldown de 1s (nota de Izan) y reembolso de magiculas.
+            cooldownUntil.put(ckey,now+20);
+            i.setCoolDown(20,mode-1);
+            double cost=s.getMagiculeCost(e,i,mode-1);
+            if(cost>0) EnergyHelper.gainMagicule(e,cost,EnergyHelper.GainType.NONE);
+        }
+    }
+    /** Masachika Brainhair: controla al objetivo. Un jefe solo si su EP es
+        como maximo 1,5 veces el tuyo. Varios controlados a la vez: no pueden
+        pegarse entre ellos ni a ti, y lo que maten te da el 10% de su EP. */
+    static boolean masachikaControl(LivingEntity e,LivingEntity t){
+        if(!(t instanceof Mob m)){ NarutsakaSkill.msg(e,"Masachika: apunta a un mob"); return false; }
+        if(isBoss(m)){
+            double mine=EnergyHelper.getMaxEP(e), theirs=EnergyHelper.getMaxEP(m);
+            if(theirs>mine*1.5){
+                NarutsakaSkill.msg(e,"Masachika: jefe demasiado fuerte para controlarlo (su EP "
+                    +(long)theirs+" > 1,5x el tuyo "+(long)mine+")");
+                return false;
+            }
+        }
+        controlled.computeIfAbsent(e.getUUID(),k->new HashSet<>()).add(m.getUUID());
+        m.setTarget(null); m.setLastHurtByMob(null);
+        if(m instanceof net.minecraft.world.entity.TamableAnimal ta&&e instanceof Player pl){
+            ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
+        NarutsakaSkill.msg(e,"Brainhair: controlas a "+m.getName().getString()
+            +" (te sigue, ataca tu objetivo, no puede atacarte ni a tus otros controlados; sus kills te dan 10% EP)");
+        return true;
+    }
+    /** Math Set3: dispara a la vez el modo de ataque de las skills copiadas,
+        desde el slot de Math y sin aprenderlas. Requiere haber resuelto el
+        ejercicio de Set2 Use con la copia actual. */
+    static boolean mathUseAll(LivingEntity e,ManasSkillInstance mathInst,CompoundTag tag){
+        int n=tag.getInt("copy_count");
+        if(n<=0){ NarutsakaSkill.msg(e,"Math: primero Copy (Set1) sobre un mob con skills"); return false; }
+        if(!tag.getBoolean("math_unlocked")){
+            NarutsakaSkill.msg(e,"Math: resuelve antes el ejercicio de Set2 Use (/mathuse <resultado>)");
+            return false;
+        }
+        int fired=0;
+        for(int k=0;k<n;k++){
+            String id=tag.getString("copy_"+k); if(id.isEmpty()) continue;
+            if(id.equals("narutsaka_tensura:math")) continue;
+            var sk=SkillAPI.getSkillRegistry().get(ResourceLocation.parse(id));
+            if(sk==null) continue;
+            if(sk instanceof NarutsakaSkill ns&&Skills.EMPTY.contains(ns.id)) continue;
+            try{
+                // Instancia temporal: se usa sin aprenderla. Modo 0 = primer
+                // modo de ataque de esa skill.
+                ManasSkillInstance tmp=sk.createDefaultInstance();
+                tmp.onPressed(e,0,0);
+                fired++;
+            }catch(Throwable ignored){}
+        }
+        if(fired==0){ NarutsakaSkill.msg(e,"Math: ninguna copiada se puede usar asi"); return false; }
+        particles(e,ParticleTypes.ENCHANT,80,2);
+        NarutsakaSkill.msg(e,"Math: "+fired+" skills copiadas usadas a la vez desde Math (sin aprenderlas)");
+        return true;
+    }
+    /** Aki: bala como minibloque de hierro. Proyectil lanzable con el item
+        bloque de hierro, rapido y sin gravedad; el dano se aplica al impactar
+        en Events (ProjectileImpactEvent). */
+    static void shootIronBullet(LivingEntity e,float dmg,float speed,int spreadIndex){
+        var bullet=new net.minecraft.world.entity.projectile.Snowball(e.level(),e);
+        bullet.setItem(new ItemStack(net.minecraft.world.item.Items.IRON_BLOCK));
+        float yaw=e.getYRot()+(spreadIndex-2)*1.5f;
+        bullet.shootFromRotation(e,e.getXRot(),yaw,0,speed,0.4f);
+        bullet.setNoGravity(true);
+        akiShots.put(bullet.getUUID(),dmg);
+        akiShotOwner.put(bullet.getUUID(),e.getUUID());
+        e.level().addFreshEntity(bullet);
+        particles(e,ParticleTypes.CRIT,6,0.3);
+    }
+    /** Impacto de bala de Aki: aplica su dano. true si era una bala de Aki. */
+    public static boolean akiBulletImpact(net.minecraft.world.entity.projectile.Projectile proj,Entity hit){
+        Float dmg=akiShots.remove(proj.getUUID());
+        UUID ownerId=akiShotOwner.remove(proj.getUUID());
+        if(dmg==null) return false;
+        if(hit instanceof LivingEntity victim&&!victim.getUUID().equals(ownerId)){
+            Entity owner=ownerId==null?null:((ServerLevel)proj.level()).getEntity(ownerId);
+            LivingEntity src=owner instanceof LivingEntity le?le:null;
+            victim.hurt(src!=null?victim.damageSources().mobAttack(src)
+                :victim.damageSources().generic(),dmg);
+            particles(victim,ParticleTypes.CRIT,20,0.5);
+        }
+        proj.discard();
+        return true;
     }
     /** Busca una bola de hielo de Uraume en la línea de mira (o cerca) y la hace explotar: diámetro 15. */
     static boolean explodeIceBallNear(LivingEntity e){
@@ -449,7 +564,9 @@ public class Behaviors {
         }
         return false;
     }
-    /** Respuesta de Math (comando /mathuse o chat !math): al acertar aprende las copiadas. */
+    /** Respuesta de Math (comando /mathuse o chat !math): al acertar desbloquea
+        las copiadas en el slot de Math, SIN aprenderlas (nota de Izan).
+        Set3 las usa todas a la vez. */
     public static void mathAnswerCheck(Player p,String given){
         var opt=SkillAPI.getSkillsFrom(p).getSkill(ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,"math"));
         if(opt.isEmpty()){ NarutsakaSkill.msg(p,"Math: no tienes la skill Math"); return; }
@@ -462,13 +579,10 @@ public class Behaviors {
             p.displayClientMessage(net.minecraft.network.chat.Component.literal(
                 "Math incorrecto, inténtalo otra vez con /mathuse <resultado>"),false); return; }
         mathAnswer.remove(p.getUUID()); tag.remove("math_answer");
-        int n=tag.getInt("copy_count"); int learned=0;
-        for(int k=0;k<n;k++){ String id=tag.getString("copy_"+k);
-            if(id.isEmpty()) continue;
-            var sk=SkillAPI.getSkillRegistry().get(ResourceLocation.parse(id));
-            if(sk!=null){ SkillAPI.getSkillsFrom(p).learnSkill(sk); learned++; } }
+        int n=tag.getInt("copy_count");
+        tag.putBoolean("math_unlocked",true);
         p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-            "Math correcto: "+learned+" skills copiadas activas y listas para usar"),false);
+            "Math correcto: "+n+" skills copiadas desbloqueadas en el slot de Math (sin aprenderlas). Usa Math Set3 para usarlas todas a la vez."),false);
     }
     static void particles(Entity e,net.minecraft.core.particles.ParticleOptions p,int n,double spread){
         if(e.level() instanceof ServerLevel sl)
@@ -508,9 +622,9 @@ public class Behaviors {
             if(e.level().getBlockState(p).is(Blocks.FIRE)||e.level().getBlockState(p).is(Blocks.LAVA)){
                 e.level().explode(e,e.getX(),e.getY(),e.getZ(),4,Level.ExplosionInteraction.MOB); break; }
     }
-    static void stealToDisc(LivingEntity e,LivingEntity t){
+    static boolean stealToDisc(LivingEntity e,LivingEntity t){
         var skills=SkillAPI.getSkillsFrom(t).getLearnedSkills();
-        if(skills.isEmpty()){ NarutsakaSkill.msg(e,"Ese mob no tiene skills"); return; }
+        if(skills.isEmpty()){ NarutsakaSkill.msg(e,"Ese mob no tiene skills"); return false; }
         List<String> ids=new ArrayList<>();
         skills.forEach(inst->{ ids.add(inst.getSkillId().toString());
             SkillAPI.getSkillsFrom(t).forgetSkill(inst.getSkill()); });
@@ -520,6 +634,7 @@ public class Behaviors {
             net.minecraft.network.chat.Component.literal("Disco de skills ("+ids.size()+")"));
         if(e instanceof Player p) p.getInventory().add(disc); else e.spawnAtLocation(disc);
         NarutsakaSkill.msg(e,"Skills robadas al disco: "+ids.size());
+        return true;
     }
     static void stealRandom(LivingEntity e,LivingEntity t){
         var skills=new ArrayList<>(SkillAPI.getSkillsFrom(t).getLearnedSkills());
@@ -529,7 +644,7 @@ public class Behaviors {
         SkillAPI.getSkillsFrom(t).forgetSkill(inst.getSkill());
         NarutsakaSkill.msg(e,"Skill robada: "+inst.getSkillId());
     }
-    static void nessSteal(LivingEntity e,LivingEntity t){
+    static boolean nessSteal(LivingEntity e,LivingEntity t){
         // Requisito según entidad y tipo: cambia por mob concreto y categoría.
         String type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(t.getType()).toString();
         int pick=Math.floorMod((type+t.getUUID()).hashCode(),6);
@@ -549,15 +664,16 @@ public class Behaviors {
         }
         if(t instanceof Monster && pick==1){ ok=e.level().isNight(); req="de noche (es un monstruo)"; }
         if(t instanceof Animal && pick==0){ ok=!e.level().isNight(); req="de día (es un animal)"; }
-        if(!ok){ NarutsakaSkill.msg(e,"Requisito Ness para "+t.getName().getString()+": "+req); return; }
+        if(!ok){ NarutsakaSkill.msg(e,"Requisito Ness para "+t.getName().getString()+": "+req); return false; }
         var stolen=new ArrayList<>(SkillAPI.getSkillsFrom(t).getLearnedSkills());
-        if(stolen.isEmpty()){ NarutsakaSkill.msg(e,"Ness: "+t.getName().getString()+" no tiene skills"); return; }
+        if(stolen.isEmpty()){ NarutsakaSkill.msg(e,"Ness: "+t.getName().getString()+" no tiene skills"); return false; }
         stolen.forEach(inst->{
             SkillAPI.getSkillsFrom(e).learnSkill(inst.getSkill());
             SkillAPI.getSkillsFrom(e).getSkill(inst.getSkill()).ifPresent(x->x.setMastery(1000));
             SkillAPI.getSkillsFrom(t).forgetSkill(inst.getSkill()); // robo real: el otro las pierde
         });
         NarutsakaSkill.msg(e,"Ness: robadas "+stolen.size()+" skills (mastereadas), el objetivo las ha perdido");
+        return true;
     }
     static boolean hasItem(LivingEntity e,java.util.function.Predicate<ItemStack> pred){
         return e instanceof Player p&&p.getInventory().items.stream().anyMatch(pred);
@@ -629,7 +745,7 @@ public class Behaviors {
         }
     }
     static String oilKey(Level lvl,BlockPos p){ return lvl.dimension().location()+"|"+p.getX()+"|"+p.getY()+"|"+p.getZ(); }
-    static void oilFloor(LivingEntity e){
+    static int oilFloor(LivingEntity e){
         // Aceite = agua colocada (sin fluido propio; la textura de pantano no se puede sin registrar fluido).
         // Arde si toca fuego/lava o si una entidad ardiendo pisa la zona (tickOil).
         int placed=0; BlockPos base=e.blockPosition();
@@ -641,7 +757,33 @@ public class Behaviors {
                 oilBlocks.put(oilKey(e.level(),p),e.level().getGameTime()+600); placed++;
             }
         }
-        NarutsakaSkill.msg(e,"Ace: suelo de aceite ("+placed+" bloques, arde con fuego)");
+        NarutsakaSkill.msg(e,"Ace: suelo de aceite ("+placed+" bloques; se prende con mechero, fuego, lava o Black Flame)");
+        return placed;
+    }
+    /** Prende el aceite de Ace cerca de un punto (mechero, Black Flame...).
+        Convierte el agua-aceite en fuego y dana a quien este encima.
+        Devuelve cuantos bloques han prendido. */
+    public static int igniteOilNear(Level level,BlockPos center,double radius,LivingEntity source){
+        int lit=0;
+        for(String key:new ArrayList<>(oilBlocks.keySet())){
+            String[] parts=key.split("\\|");
+            if(parts.length!=4||!parts[0].equals(level.dimension().location().toString())) continue;
+            BlockPos p=new BlockPos(Integer.parseInt(parts[1]),Integer.parseInt(parts[2]),Integer.parseInt(parts[3]));
+            if(p.distSqr(center)>radius*radius) continue;
+            oilBlocks.remove(key);
+            if(level.getBlockState(p).is(Blocks.WATER)){
+                level.setBlockAndUpdate(p,Blocks.FIRE.defaultBlockState()); lit++;
+                level.getEntitiesOfClass(LivingEntity.class,new net.minecraft.world.phys.AABB(p).inflate(1),
+                    y->y!=source&&y.isAlive()).forEach(y->{ y.setRemainingFireTicks(100);
+                        y.hurt(source!=null?source.damageSources().inFire()
+                            :y.damageSources().inFire(),10); });
+            }
+        }
+        if(lit>0&&source!=null) NarutsakaSkill.msg(source,"Ace: aceite prendido ("+lit+" bloques)");
+        return lit;
+    }
+    public static boolean isOilBlock(Level level,BlockPos p){
+        return oilBlocks.containsKey(oilKey(level,p));
     }
     static void tickOil(LivingEntity owner){
         long now=owner.level().getGameTime();
@@ -653,7 +795,7 @@ public class Behaviors {
             boolean ignite=false;
             for(BlockPos q:new BlockPos[]{p.above(),p.north(),p.south(),p.east(),p.west()}){
                 var st=owner.level().getBlockState(q);
-                if(st.is(Blocks.FIRE)||st.is(Blocks.LAVA)||st.is(Blocks.MAGMA_BLOCK)) ignite=true;
+                if(st.is(Blocks.FIRE)||st.is(Blocks.SOUL_FIRE)||st.is(Blocks.LAVA)||st.is(Blocks.MAGMA_BLOCK)) ignite=true;
             }
             if(!ignite) for(LivingEntity x:owner.level().getEntitiesOfClass(LivingEntity.class,
                     new net.minecraft.world.phys.AABB(p).inflate(0.5),y->y.isOnFire())) ignite=true;
@@ -706,29 +848,47 @@ public class Behaviors {
             return false;
         });
     }
-    static void ariSummon(LivingEntity e){
+    static boolean ariSummon(LivingEntity e){
         // Gasta 2% de vida maxima (severance aproximada) y genera un insecto aleatorio domesticado;
         // si muere, recuperas ese 2% (Events -> ariDeathRefund).
+        // Insectos de los mods incluidos a proposito (nota de Izan): los de
+        // Tensura por ID exacto primero, y luego cualquier insecto registrado
+        // por cualquier mod del pack cuyo ID lo parezca.
         List<EntityType<?>> types=new ArrayList<>();
+        for(String id:new String[]{"tensura:giant_ant","tensura:army_wasp","tensura:black_spider",
+                "tensura:knight_spider","tensura:evil_centipede","tensura:hell_caterpillar",
+                "tensura:hell_moth","minecraft:spider","minecraft:cave_spider","minecraft:silverfish",
+                "minecraft:bee"})
+            BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.parse(id))
+                .ifPresent(t->{ if(!types.contains(t)) types.add(t); });
         for(var entry:BuiltInRegistries.ENTITY_TYPE.entrySet()){
             String path=entry.getKey().location().getPath();
-            if(path.contains("spawn_egg")) continue;
-            for(String k:new String[]{"spider","silverfish","giant_ant","wasp","centipede","caterpillar","moth","beetle"})
-                if(path.contains(k)){ types.add(entry.getValue()); break; }
+            if(path.contains("spawn_egg")||path.endsWith("_body")||path.contains("boss")) continue;
+            for(String k:new String[]{"spider","silverfish","giant_ant","ant","wasp","centipede",
+                    "caterpillar","moth","beetle","scorpion","mantis","termite","cockroach","insect"})
+                if(path.contains(k)){ if(!types.contains(entry.getValue())) types.add(entry.getValue()); break; }
         }
-        if(types.isEmpty()){ NarutsakaSkill.msg(e,"Ari: no hay insectos invocables en el pack"); return; }
+        if(types.isEmpty()){ NarutsakaSkill.msg(e,"Ari: no hay insectos invocables en el pack"); return false; }
         float cost=e.getMaxHealth()*0.02f;
-        e.setHealth(Math.max(1f,e.getHealth()-cost));
-        EntityType<?> type=types.get(R.nextInt(types.size()));
-        Entity spawned=type.create(e.level());
-        if(spawned instanceof Mob m){
-            m.moveTo(e.getX()+1,e.getY(),e.getZ());
-            if(m instanceof TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
-            e.level().addFreshEntity(m);
-            ariTamed.put(m.getUUID(),e.getUUID()); ariSummoned.put(m.getUUID(),cost);
-            particles(m,ParticleTypes.HEART,30,1);
-            NarutsakaSkill.msg(e,"Ari: "+m.getName().getString()+" invocado (-2% vida, te la devuelve si muere)");
+        // Reintenta con otro tipo si el elegido no se puede crear como Mob
+        // (algunos insectos de mods son partes o entidades especiales).
+        for(int attempt=0;attempt<8;attempt++){
+            EntityType<?> type=types.get(R.nextInt(types.size()));
+            Entity spawned;
+            try{ spawned=type.create(e.level()); }catch(Throwable ex){ continue; }
+            if(spawned instanceof Mob m){
+                e.setHealth(Math.max(1f,e.getHealth()-cost));
+                m.moveTo(e.getX()+1,e.getY(),e.getZ());
+                if(m instanceof TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
+                e.level().addFreshEntity(m);
+                ariTamed.put(m.getUUID(),e.getUUID()); ariSummoned.put(m.getUUID(),cost);
+                particles(m,ParticleTypes.HEART,30,1);
+                NarutsakaSkill.msg(e,"Ari: "+m.getName().getString()+" invocado (-2% vida, te la devuelve si muere)");
+                return true;
+            }
         }
+        NarutsakaSkill.msg(e,"Ari: no se pudo invocar ningun insecto");
+        return false;
     }
     public static void ariDeathRefund(LivingEntity dead){
         Float refund=ariSummoned.remove(dead.getUUID());
@@ -765,8 +925,8 @@ public class Behaviors {
         if(path.contains("essence")||path.contains("crystal")) return 1;
         return 2;
     }
-    static void drewNutrients(LivingEntity e){
-        if(!(e instanceof Player p)) return;
+    static boolean drewNutrients(LivingEntity e){
+        if(!(e instanceof Player p)) return false;
         List<ItemStack> taken=new ArrayList<>();
         for(int slot=0;slot<p.getInventory().getContainerSize();slot++){
             ItemStack st=p.getInventory().getItem(slot); if(st.isEmpty()) continue;
@@ -775,7 +935,7 @@ public class Behaviors {
                 ||(path.contains("mana")&&path.contains("crystal"));
             if(consumable){ taken.add(st.copy()); p.getInventory().setItem(slot,ItemStack.EMPTY); }
         }
-        if(taken.isEmpty()){ NarutsakaSkill.msg(e,"Drew: no llevas consumibles"); return; }
+        if(taken.isEmpty()){ NarutsakaSkill.msg(e,"Drew: no llevas consumibles"); return false; }
         taken.sort(Comparator.comparingInt(Behaviors::nutrientPriority));
         List<ItemStack> queue=drewQueue.computeIfAbsent(e.getUUID(),k->new ArrayList<>());
         int immediate=0;
@@ -785,6 +945,7 @@ public class Behaviors {
         }
         queue.sort((a,b)->Float.compare(saturation(b),saturation(a)));
         NarutsakaSkill.msg(e,"Drew: nutrientes en cola ("+immediate+" de golpe, "+queue.size()+" en cola)");
+        return true;
     }
     static float saturation(ItemStack st){
         FoodProperties f=st.get(DataComponents.FOOD); return f==null?0:f.saturation();

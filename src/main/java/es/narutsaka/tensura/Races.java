@@ -91,7 +91,8 @@ public class Races {
             return Math.min(1f,(float)n/Math.max(1,needed));
         }
         @Override public Component getRequirementComponent(ManasRaceInstance i,LivingEntity e){
-            return Component.literal(label+" ("+needed+")");
+            int n=e.getPersistentData().getInt(key);
+            return Component.literal(label+" ("+Math.min(n,needed)+"/"+needed+")");
         }
     }
     static class AncientCityRequirement extends EvolutionRequirement {

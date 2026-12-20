@@ -38,31 +38,34 @@ public class NarutsakaSkill extends Skill {
     }
     /** Cooldown en ticks por modo (1..n). */
     public int cooldownTicks(int mode){
-        // Cooldowns reales equilibrados (ticks; 20 = 1s). Se fuerzan en Behaviors con mapa propio.
+        // Cooldowns cortos (nota de Izan: los largos no dejaban usar casi nada).
+        // 20 ticks = 1s. Si la skill no tiene efecto, Behaviors lo baja a 1s.
+        // Se muestran en la propia skill con setCoolDown(ticks, modo) y se
+        // fuerzan en Behaviors con mapa propio sincronizado con ese valor.
         return switch(id){
-            case "aki" -> mode==1?20:100;              // metralleta 1s, disparo potente 5s
-            case "iraklis" -> switch(mode){case 1->2400;case 4->400;case 6->7200;default->200;}; // Alcmión
-            case "uraume" -> switch(mode){case 3->400;case 4->600;default->80;};
-            case "neren" -> mode==1?600:mode==2?200:100;
-            case "nuke" -> mode==1?400:600;
-            case "michael" -> mode==1?200:120;
-            case "ness","nishio" -> 1200;
-            case "tanaka" -> mode==2?1200:160;
-            case "james" -> mode==1?200:400;
-            case "bin" -> mode==1?600:160;
-            case "honekushi" -> mode==1?400:200;
-            case "sura" -> 100;
-            case "francisco" -> mode==1?400:300;
-            case "math" -> mode==1?400:200;
-            case "masachika" -> 600;
-            case "nikola" -> 200;
-            case "tsuki","kurt" -> 200;
-            case "ace" -> mode==1?200:400;
-            case "ari" -> 600;
-            case "drew" -> mode==1?200:600;
-            case "grate" -> 600;
-            case "kuro_ultimate" -> mode==1?600:200;
-            default -> Skills.EMPTY.contains(id)?0:200;
+            case "aki" -> mode==1?10:60;               // metralleta 0,5s, disparo potente 3s
+            case "iraklis" -> switch(mode){case 1->600;case 4->200;case 6->3600;default->60;}; // Alcmión
+            case "uraume" -> switch(mode){case 3->200;case 4->300;default->40;};
+            case "neren" -> mode==1?300:mode==2?100:40;
+            case "nuke" -> mode==1?200:300;
+            case "michael" -> mode==1?60:40;
+            case "ness","nishio" -> 600;
+            case "tanaka" -> mode==2?600:60;
+            case "james" -> mode==1?100:200;
+            case "bin" -> mode==1?300:60;
+            case "honekushi" -> mode==1?200:100;
+            case "sura" -> 40;
+            case "francisco" -> mode==1?200:100;
+            case "math" -> mode==1?100:mode==2?20:100; // Copy 5s, Use 1s, Usar las 5: 5s
+            case "masachika" -> 200;
+            case "nikola" -> 60;
+            case "tsuki","kurt" -> 60;
+            case "ace" -> mode==1?60:200;
+            case "ari" -> 20;                          // crear insectos: 1s (nota de Izan)
+            case "drew" -> mode==1?60:300;
+            case "grate" -> 300;
+            case "kuro_ultimate" -> mode==1?300:100;
+            default -> Skills.EMPTY.contains(id)?0:60;
         };
     }
     /** Duración máxima de toggles/buffs potentes (ticks); 0 = sin límite. */

@@ -25,12 +25,29 @@ public class Items {
     public static final DeferredItem<Item> BONE_LANCE = ITEMS.registerSimpleItem("bone_lance", new Item.Properties().stacksTo(1).durability(500));
     public static final DeferredRegister<CreativeModeTab> TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB,NarutsakaTensura.MODID);
+    // Guardia anti-duplicados en creativo (nota de Izan: skills x3-x5).
+    // El generador de la pestana puede invocarse varias veces sobre el mismo
+    // Output al reconstruir contenidos; cada item se acepta una sola vez por
+    // pasada y con visibilidad explicita, para que no se acumule.
+    private static final java.util.Map<CreativeModeTab.Output,java.util.Set<Item>> TAB_SEEN=
+        java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    static void acceptOnce(CreativeModeTab.Output out,Item item){
+        java.util.Set<Item> seen=TAB_SEEN.computeIfAbsent(out,k->new java.util.HashSet<>());
+        if(seen.add(item))
+            out.accept(new ItemStack(item),CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS);
+    }
     public static final net.neoforged.neoforge.registries.DeferredHolder<CreativeModeTab,CreativeModeTab> TAB =
         TABS.register("narutsaka",()->CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.narutsaka_tensura"))
             .icon(()->new ItemStack(SKILL_ITEMS.get("neren").get()))
-            .displayItems((params,out)->{ SKILL_ITEMS.values().forEach(i->out.accept(i.get()));
-                out.accept(SKILL_DISC.get()); out.accept(BONE_LANCE.get()); })
+            .displayItems((params,out)->{
+                // Una sola vez por item, en orden fijo, sin repetir aunque el
+                // generador se llame mas de una vez en la misma reconstruccion.
+                java.util.Set<Item> done=new java.util.LinkedHashSet<>();
+                for(var holder:SKILL_ITEMS.values()) if(done.add(holder.get())) acceptOnce(out,holder.get());
+                if(done.add(SKILL_DISC.get())) acceptOnce(out,SKILL_DISC.get());
+                if(done.add(BONE_LANCE.get())) acceptOnce(out,BONE_LANCE.get());
+            })
             .build());
     public static List<String> discSkills(ItemStack s){
         CustomData d=s.get(DataComponents.CUSTOM_DATA); if(d==null) return List.of();

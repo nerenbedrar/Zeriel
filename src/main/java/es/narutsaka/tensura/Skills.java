@@ -49,7 +49,7 @@ public class Skills {
         reg("uraume",4,false,5000,300,300,800,800);
         reg("iraklis",6,true,5000,800,600,500,800,600,800);
         reg("michael",2,true,5000,500,400);
-        reg("math",2,false,5000,300,0);
+        reg("math",3,false,5000,300,0,0); // Copy / Use (ejercicio) / Usar las 5 a la vez sin aprenderlas
         reg("kurt",1,true,5000,0);
         reg("tanaka",2,false,5000,350,800);
         reg("nuke",2,false,5000,600,200);

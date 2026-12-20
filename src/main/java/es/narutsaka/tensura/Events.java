@@ -1,5 +1,6 @@
 package es.narutsaka.tensura;
 import io.github.manasmods.manascore.skill.api.SkillAPI;
+import io.github.manasmods.tensura.util.EnergyHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
@@ -18,6 +19,18 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import java.util.*;
 public class Events {
+    // Ultimo golpe a punos a una Giant Ant: victima -> jugador (y cuando).
+    // El contador de evolucion no depende solo de la fuente de muerte, que
+    // en Tensura a veces no acredita al jugador (nota: no funcionaba).
+    static final java.util.Map<java.util.UUID,java.util.UUID> antFistHit=new java.util.HashMap<>();
+    static final java.util.Map<java.util.UUID,Long> antFistHitAt=new java.util.HashMap<>();
+    static boolean isGiantAnt(LivingEntity t){
+        var id=BuiltInRegistries.ENTITY_TYPE.getKey(t.getType());
+        String path=id==null?"":id.getPath();
+        String name=t.getName().getString().toLowerCase();
+        return path.equals("giant_ant")||path.contains("giant_ant")
+            ||name.contains("giant ant")||name.contains("hormiga gigante");
+    }
     static boolean has(LivingEntity e,String id){
         return SkillAPI.getSkillsFrom(e).getSkill(
             ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,id)).isPresent();
@@ -38,6 +51,11 @@ public class Events {
         // Kurt espinas X + Tsuki adaptación 1% por golpe + Bin shield espinas
         NeoForge.EVENT_BUS.addListener((LivingDamageEvent.Post ev)->{
             LivingEntity victim=ev.getEntity();
+            if(isGiantAnt(victim)&&ev.getSource().getEntity() instanceof Player fist
+                    &&fist.getMainHandItem().isEmpty()&&!fist.level().isClientSide){
+                antFistHit.put(victim.getUUID(),fist.getUUID());
+                antFistHitAt.put(victim.getUUID(),fist.level().getGameTime());
+            }
             if(ev.getSource().getEntity() instanceof LivingEntity atk){
                 if(toggled(victim,"kurt")) atk.hurt(victim.damageSources().thorns(victim),ev.getNewDamage()*0.5f+5);
                 if(has(victim,"bin")) atk.hurt(victim.damageSources().thorns(victim),10);
@@ -68,16 +86,46 @@ public class Events {
                 Behaviors.explodeIceBallNear(ev.getEntity());
         });
         NeoForge.EVENT_BUS.addListener((LivingDeathEvent ev)->{
+            // Masachika: lo que matan tus controlados te da el 10% de su EP
+            if(ev.getSource().getEntity() instanceof LivingEntity killerMob
+                    &&!killerMob.level().isClientSide){
+                java.util.UUID ownerId=Behaviors.controllerOf(killerMob.getUUID());
+                if(ownerId!=null&&killerMob.level() instanceof net.minecraft.server.level.ServerLevel sl
+                        &&sl.getEntity(ownerId) instanceof Player owner){
+                    double gain=EnergyHelper.getEPGain(owner,ev.getEntity())*0.10;
+                    if(gain<=0) gain=EnergyHelper.getMaxEP(ev.getEntity())*0.10;
+                    if(gain>0){ EnergyHelper.increaseMaxEP(owner,gain);
+                        NarutsakaSkill.msg(owner,"Brainhair: tu controlado ha matado a "
+                            +ev.getEntity().getName().getString()+" (+"+(long)gain+" EP, 10%)"); }
+                }
+            }
             // Contadores de evolucion Kuro (notas): Giant Ants a punos, Rimuru, Warden
-            if(ev.getSource().getEntity() instanceof Player killer&&!killer.level().isClientSide){
+            if(!ev.getEntity().level().isClientSide){
                 var deadId=BuiltInRegistries.ENTITY_TYPE.getKey(ev.getEntity().getType());
                 String path=deadId==null?"":deadId.getPath();
                 String name=ev.getEntity().getName().getString().toLowerCase();
-                if(path.equals("giant_ant")&&killer.getMainHandItem().isEmpty()){
-                    int n=killer.getPersistentData().getInt("narutsaka_giant_ant_fists")+1;
-                    killer.getPersistentData().putInt("narutsaka_giant_ant_fists",n);
-                    NarutsakaSkill.msg(killer,"Giant Ants a punos: "+n+"/15 (evolucion Cucaracha)");
+                // Giant Ant a punos: cuenta si la fuente de muerte eres tu con
+                // la mano principal vacia, o si tu ultimo golpe a punos fue
+                // hace menos de 10s aunque Tensura acredite la muerte a otra cosa.
+                Player killer=ev.getSource().getEntity() instanceof Player kp?kp:null;
+                if(isGiantAnt(ev.getEntity())){
+                    java.util.UUID fistId=antFistHit.remove(ev.getEntity().getUUID());
+                    Long fistAt=antFistHitAt.remove(ev.getEntity().getUUID());
+                    Player fistPlayer=null;
+                    if(fistId!=null&&fistAt!=null
+                            &&ev.getEntity().level().getGameTime()-fistAt<=200
+                            &&ev.getEntity().level() instanceof net.minecraft.server.level.ServerLevel sl2
+                            &&sl2.getEntity(fistId) instanceof Player fp) fistPlayer=fp;
+                    Player counter=(killer!=null&&killer.getMainHandItem().isEmpty())?killer:fistPlayer;
+                    if(counter!=null){
+                        int n=counter.getPersistentData().getInt("narutsaka_giant_ant_fists")+1;
+                        counter.getPersistentData().putInt("narutsaka_giant_ant_fists",n);
+                        NarutsakaSkill.msg(counter,"Giant Ants a punos: "+n+"/15 (evolucion Cucaracha)");
+                    } else if(killer!=null){
+                        NarutsakaSkill.msg(killer,"Giant Ant muerta, pero no cuenta: tiene que ser a punos, con la mano principal vacia");
+                    }
                 }
+                if(killer!=null){
                 if(path.contains("rimuru")||name.contains("rimuru")){
                     killer.getPersistentData().putInt("narutsaka_killed_rimuru",1);
                     NarutsakaSkill.msg(killer,"Has matado a Rimuru (evolucion Blattodea)");
@@ -85,6 +133,7 @@ public class Events {
                 if(path.equals("warden")){
                     killer.getPersistentData().putInt("narutsaka_killed_warden",1);
                     NarutsakaSkill.msg(killer,"Has matado al Warden (evolucion Cucaracha Divina)");
+                }
                 }
             }
             Behaviors.ariDeathRefund(ev.getEntity());
@@ -121,19 +170,48 @@ public class Events {
         // ni en melee ni con proyectiles u otras fuentes cuyo atacante sea él.
         NeoForge.EVENT_BUS.addListener((LivingIncomingDamageEvent ev)->{
             if(ev.getSource().getEntity() instanceof LivingEntity atk
-                &&ev.getEntity().getUUID().equals(Behaviors.controllerOf(atk.getUUID())))
+                &&(ev.getEntity().getUUID().equals(Behaviors.controllerOf(atk.getUUID()))
+                    // entre controlados del mismo Masachika no se pueden pegar
+                    ||Behaviors.sameController(atk.getUUID(),ev.getEntity().getUUID())))
                 ev.setCanceled(true);
             // Ace: objetivo aceitado recibe +50% de dano 5s
             float mult=Behaviors.oilDamageMultiplier(ev.getEntity());
             if(mult!=1f) ev.setAmount(ev.getAmount()*mult);
         });
-        // Grate toggle: para cualquier proyectil que te vaya a dar y lo devuelve mas fuerte
+        // Aki balas de hierro, Ace aceite + Black Flame, Grate devuelve proyectiles
         NeoForge.EVENT_BUS.addListener((ProjectileImpactEvent ev)->{
             Projectile proj=ev.getProjectile();
             if(proj.level().isClientSide) return;
+            // Aki: minibloque de hierro
+            Entity akiHit=ev.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult ehr
+                ?ehr.getEntity():null;
+            if(Behaviors.akiBulletImpact(proj,akiHit)){ ev.setCanceled(true); return; }
+            // Ace: Black Flame prende el aceite (tambien cualquier proyectil en llamas)
+            String projPath=BuiltInRegistries.ENTITY_TYPE.getKey(proj.getType())==null?""
+                :BuiltInRegistries.ENTITY_TYPE.getKey(proj.getType()).getPath();
+            if(projPath.contains("black_flame")||proj.getClass().getSimpleName().contains("BlackFlame")
+                    ||proj.isOnFire()){
+                LivingEntity src=proj.getOwner() instanceof LivingEntity le?le:null;
+                Behaviors.igniteOilNear(proj.level(),proj.blockPosition(),3,src);
+            }
             if(ev.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult hit
                     &&hit.getEntity() instanceof LivingEntity victim&&toggled(victim,"grate")){
                 if(Behaviors.grateReflect(victim,proj)) ev.setCanceled(true);
+            }
+        });
+        // Ace: el aceite se prende con mechero (flint and steel)
+        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock ev)->{
+            if(ev.getLevel().isClientSide) return;
+            if(!ev.getItemStack().is(net.minecraft.world.item.Items.FLINT_AND_STEEL)) return;
+            var pos=ev.getPos();
+            int lit=Behaviors.igniteOilNear(ev.getLevel(),pos,2,ev.getEntity());
+            if(lit==0) lit=Behaviors.igniteOilNear(ev.getLevel(),pos.above(),2,ev.getEntity());
+            if(lit>0){
+                ev.getItemStack().hurtAndBreak(1,ev.getEntity(),
+                    ev.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND
+                        ?net.minecraft.world.entity.EquipmentSlot.MAINHAND
+                        :net.minecraft.world.entity.EquipmentSlot.OFFHAND);
+                ev.setCanceled(true);
             }
         });
         // Daemon Essence comida: contador para evolucion Cucaracha Divina
@@ -152,12 +230,25 @@ public class Events {
             Player p=ev.getEntity(); if(p.level().isClientSide) return;
             Behaviors.raceTick(p);
             if(p.tickCount%5!=0) return;
-            UUID u=Behaviors.controlled.get(p.getUUID()); if(u==null) return;
-            Entity c=((net.minecraft.server.level.ServerLevel)p.level()).getEntity(u);
-            if(c instanceof Mob mob){ Behaviors.pacifyTowardsOwner(mob,p.getUUID());
+            java.util.Set<UUID> mine=Behaviors.controlled.get(p.getUUID());
+            if(mine==null||mine.isEmpty()) return;
+            mine.removeIf(u->{
+                Entity c=((net.minecraft.server.level.ServerLevel)p.level()).getEntity(u);
+                return !(c instanceof Mob mob)||!mob.isAlive();
+            });
+            for(UUID u:new java.util.ArrayList<>(mine)){
+                Entity c=((net.minecraft.server.level.ServerLevel)p.level()).getEntity(u);
+                if(!(c instanceof Mob mob)) continue;
+                Behaviors.pacifyTowardsOwner(mob,p.getUUID());
+                // entre controlados no se pegan: fuera objetivo si es de los tuyos
+                if(mob.getTarget()!=null&&Behaviors.sameController(mob.getUUID(),mob.getTarget().getUUID()))
+                    mob.setTarget(null);
                 if(p.tickCount%20==0){ mob.getNavigation().moveTo(p,1.0);
                     LivingEntity t=NarutsakaSkill.target(p,24);
-                    if(t!=null&&t!=p&&t!=mob) mob.setTarget(t); } }
+                    if(t!=null&&t!=p&&t!=mob
+                            &&!Behaviors.sameController(mob.getUUID(),t.getUUID()))
+                        mob.setTarget(t); }
+            }
         });
     }
 }

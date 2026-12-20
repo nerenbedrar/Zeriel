@@ -12,7 +12,17 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
    Chosen One activado).
 3. Razas base en el selector: Kuro, Orochi y Arana. El resto son evoluciones.
 
-## Contenido 1.3.0
+## Contenido 1.4.0
+- Notas del espacio 10-17: cooldowns cortos y visibles donde la skill
+  (setCoolDown(ticks, modo); antes iba al reves y no se veia), sin efecto =
+  cooldown 1s con reembolso; Ari crear insectos 1s e insectos de mods
+  (Tensura por ID); Aki balas minibloque de hierro; Math Set3 usa las 5
+  copiadas a la vez desde el slot de Math sin aprenderlas (Set2 desbloquea);
+  Masachika varios controlados, no se pegan entre ellos, kills +10% EP,
+  jefe solo si EP <= 1,5x el tuyo; Ace aceite prende con mechero y Black
+  Flame; Giant Ants a punos cuenta tambien por ultimo golpe a punos (10s) y
+  el requisito ensena progreso; pestaña de creativo sin duplicados por pasada.
+- Contenido anterior 1.3.0:
 - 19 Unique originales con efectos.
 - 13 Unique VACIAS (sin efectos todavia): Gremmi, Hiori, Juhgram, Kuni, Miki,
   Murasakibara, Natsuki, Roger, Santiago, Shade, Sugaru, Wolfgang, Zack.
