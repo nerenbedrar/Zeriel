@@ -12,7 +12,19 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
    Chosen One activado).
 3. Razas base en el selector: Kuro, Orochi y Arana. El resto son evoluciones.
 
-## Contenido 1.4.0
+## Contenido 1.4.1
+- Notas del espacio 18, 19, 21, 22, 23 y 24: Kuro evoluciona a Cucaracha
+  matando 15 aranas o aranas de cueva a punos (antes Giant Ants, seguia sin
+  contar; progreso antiguo conservado); Aki metralleta cooldown 1s y
+  sniper 3s, y setCoolDown ahora va en SEGUNDOS como en Tensura (antes se
+  pasaban ticks y el sniper marcaba 30s+); Ari cooldown 0,5s, lista exacta
+  de insectos (sin gigantes ni bulbos: "ant" casaba con giant/plant) y
+  quita 2% de VIDA MAXIMA de verdad con modificador de atributo que se
+  retira al morir el insecto; Math Set3 cooldown 0,1s con desbloqueo de
+  50s tras el ejercicio, te dice que skills usaras y no copia resistencias
+  ni anulaciones; Ace suelo de aceite sin agua, zona de particulas oscuras
+  30s que con fuego de cualquier tipo crea muchos fuegos negros.
+- Contenido anterior 1.4.0:
 - Notas del espacio 10-17: cooldowns cortos y visibles donde la skill
   (setCoolDown(ticks, modo); antes iba al reves y no se veia), sin efecto =
   cooldown 1s con reembolso; Ari crear insectos 1s e insectos de mods
@@ -30,7 +42,7 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
 - Notas del espacio: Ace, Ari, Drew, Grate (Unique con efectos) y Ultimate Kuro.
 - Todas las Unique van al pool de reencarnacion/elegir raza/libro de uniques;
   las Ultimate no. Adquisicion 5000 magiculas, uso maximo 800 por modo.
-- Kuro -> Cucaracha (50000 EP + 15 Giant Ants a punos) -> Blattodea (200000 EP +
+- Kuro -> Cucaracha (50000 EP + 15 aranas/aranas de cueva a punos) -> Blattodea (200000 EP +
   matar a Rimuru + ancient city) -> Cucaracha Divina (3M EP, Rey Demonio, nombre,
   netherite completo, 2 Daemon Essence, matar al Warden).
 - Orochi vacia: se parte en Dragon y Rey Demonio, ambas a Rey Dragon Demoniaco
@@ -45,8 +57,7 @@ las texturas procedurales; el jar y el log se publican en la rama jar-compilado.
 Neren almacen 540 abre pagina de 54 (resto guardado); Nikola y Math por chat/comando;
 reputacion de razas (-5/-18/-100/+300) sin contador unico en Tensura: se aproxima con
 neutrales hostiles (Cucaracha/Blattodea) y Heroe de la Aldea permanente (Divina);
-ancient city aproximada por bioma Deep Dark; aceite de Ace es agua colocada que arde
-con fuego/lava (sin fluido propio ni textura de pantano); dano espiritual de
+ancient city aproximada por bioma Deep Dark; aceite de Ace es zona de particulas sin agua que crea fuegos negros (fuego + humo negro, sin bloque de fuego negro en Tensura); dano espiritual de
 radioactividad como dano magico; insectos de Ari domesticados por comportamiento
 (no todos son TamableAnimal); crecimiento 1000x de Drew por muestreo + bone meal
 repetido; estado en memoria (cola Drew, insectos, aceite, pacificados) se pierde

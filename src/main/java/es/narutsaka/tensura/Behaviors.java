@@ -219,10 +219,11 @@ public class Behaviors {
         if(!s.pay(e,i,mode)) return;
         cooldownUntil.put(ckey,now+s.cooldownTicks(mode));
         globalCooldownUntil.put(e.getUUID(),now+5); // minimo entre ataques de cualquier skill
-        // OJO: setCoolDown(ticks, modo), en ese orden (verificado en el jar de
-        // ManasCore y en BlackFlameSkill de Tensura). Al reves no se mostraba
-        // el cooldown donde la skill y la lista ni se tocaba.
-        i.setCoolDown(s.cooldownTicks(mode),mode-1);
+        // OJO: setCoolDown(segundos, modo): la unidad es SEGUNDOS, no ticks
+        // (BlackFlameSkill de Tensura pasa ballCooldown=1). Pasar ticks hacia
+        // que el sniper de Aki marcara 30s+ y Ari pareciera lentisima.
+        // Nuestro mapa interno si va en ticks. 0,1s (Math Set3) se muestra 0.
+        i.setCoolDown(s.cooldownTicks(mode)>=20?(s.cooldownTicks(mode)+19)/20:0,mode-1);
         s.addMasteryPoint(i,e);
         boolean[] effect={true}; // si queda false: cooldown de 1s y reembolso
         LivingEntity t=NarutsakaSkill.target(e,32);
@@ -351,11 +352,17 @@ public class Behaviors {
                 CompoundTag tag=i.getOrCreateTag();
                 if(mode==1){ if(t!=null){ var skills=SkillAPI.getSkillsFrom(t).getLearnedSkills();
                     int n=0; for(var inst:skills){ if(n>=5)break;
-                        if(inst.getSkillId().toString().equals("narutsaka_tensura:math")) continue;
-                        tag.putString("copy_"+n++,inst.getSkillId().toString()); }
-                    tag.putInt("copy_count",n); tag.remove("math_unlocked");
-                    if(n==0) effect[0]=false;
-                    NarutsakaSkill.msg(e,"Copiadas "+n+" skills (Set2 Use: ejercicio; Set3: usar las 5 a la vez)");
+                        String sid=inst.getSkillId().toString();
+                        if(sid.equals("narutsaka_tensura:math")) continue;
+                        // Nota 23: Math NO copia resistencias ni anulaciones.
+                        String path=inst.getSkillId().getPath();
+                        if(path.contains("resistance")||path.contains("nullification")) continue;
+                        tag.putString("copy_"+n++,sid); }
+                    tag.putInt("copy_count",n); tag.remove("math_unlocked"); tag.remove("math_unlocked_until");
+                    if(n==0){ effect[0]=false;
+                        NarutsakaSkill.msg(e,"Math: ese mob no tiene skills copiables (las resistencias/anulaciones no se copian)"); }
+                    else NarutsakaSkill.msg(e,"Math: usaras estas "+n+" skills: "+mathCopiedNames(tag)
+                        +" (Set2 Use: ejercicio; Set3: usarlas a la vez durante 50s)");
                     } else { effect[0]=false; NarutsakaSkill.msg(e,"Math: apunta a un mob con skills"); } }
                 else if(mode==2){ int n=tag.getInt("copy_count");
                     if(n<=0){ effect[0]=false; NarutsakaSkill.msg(e,"Math: primero usa Copy (Set1) sobre un mob con skills"); }
@@ -364,7 +371,8 @@ public class Behaviors {
                     mathAnswer.put(e.getUUID(),String.valueOf(a+b));
                     tag.putInt("math_answer",a+b); tag.putLong("math_until",e.level().getGameTime()+6000);
                     if(e instanceof Player p) p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "Math ("+n+" skills copiadas): "+a+" + "+b+" = ?  ->  escribe /mathuse <resultado>  (o !math <resultado> en chat). Al acertar se desbloquean en el slot de Math, sin aprenderlas."),false); } }
+                        "Math: usaras estas skills: "+mathCopiedNames(tag)+"\n"
+                        +"Math ("+n+" skills copiadas): "+a+" + "+b+" = ?  ->  escribe /mathuse <resultado>  (o !math <resultado> en chat). Al acertar quedan desbloqueadas 50s en el slot de Math, sin aprenderlas."),false); } }
                 else { // Set3: usar las 5 copiadas de ataque a la vez desde el slot de Math, sin aprenderlas
                     effect[0]=mathUseAll(e,i,tag);
                 }
@@ -455,7 +463,7 @@ public class Behaviors {
         if(!effect[0]){
             // Sin efecto: cooldown de 1s (nota de Izan) y reembolso de magiculas.
             cooldownUntil.put(ckey,now+20);
-            i.setCoolDown(20,mode-1);
+            i.setCoolDown(1,mode-1); // 1 segundo (la unidad de setCoolDown)
             double cost=s.getMagiculeCost(e,i,mode-1);
             if(cost>0) EnergyHelper.gainMagicule(e,cost,EnergyHelper.GainType.NONE);
         }
@@ -484,11 +492,24 @@ public class Behaviors {
     /** Math Set3: dispara a la vez el modo de ataque de las skills copiadas,
         desde el slot de Math y sin aprenderlas. Requiere haber resuelto el
         ejercicio de Set2 Use con la copia actual. */
+    /** Nombres legibles de las skills copiadas por Math (nota 23: decir cuales usaras). */
+    static String mathCopiedNames(CompoundTag tag){
+        List<String> names=new ArrayList<>();
+        int n=tag.getInt("copy_count");
+        for(int k=0;k<n;k++){
+            String id=tag.getString("copy_"+k); if(id.isEmpty()) continue;
+            var sk=SkillAPI.getSkillRegistry().get(ResourceLocation.parse(id));
+            names.add(sk!=null?sk.getName().getString():id);
+        }
+        return String.join(", ",names);
+    }
     static boolean mathUseAll(LivingEntity e,ManasSkillInstance mathInst,CompoundTag tag){
         int n=tag.getInt("copy_count");
         if(n<=0){ NarutsakaSkill.msg(e,"Math: primero Copy (Set1) sobre un mob con skills"); return false; }
-        if(!tag.getBoolean("math_unlocked")){
-            NarutsakaSkill.msg(e,"Math: resuelve antes el ejercicio de Set2 Use (/mathuse <resultado>)");
+        // Nota 23: el desbloqueo dura 50s; Set3 tiene 0,1s de cooldown en ese tiempo.
+        if(!tag.getBoolean("math_unlocked")||e.level().getGameTime()>tag.getLong("math_unlocked_until")){
+            tag.remove("math_unlocked");
+            NarutsakaSkill.msg(e,"Math: resuelve antes el ejercicio de Set2 Use (/mathuse <resultado>); el desbloqueo dura 50s. Usaras: "+mathCopiedNames(tag));
             return false;
         }
         int fired=0;
@@ -508,7 +529,8 @@ public class Behaviors {
         }
         if(fired==0){ NarutsakaSkill.msg(e,"Math: ninguna copiada se puede usar asi"); return false; }
         particles(e,ParticleTypes.ENCHANT,80,2);
-        NarutsakaSkill.msg(e,"Math: "+fired+" skills copiadas usadas a la vez desde Math (sin aprenderlas)");
+        long left=Math.max(0,(tag.getLong("math_unlocked_until")-e.level().getGameTime())/20);
+        NarutsakaSkill.msg(e,"Math: usando a la vez ["+mathCopiedNames(tag)+"] ("+fired+" disparadas, quedan "+left+"s de desbloqueo)");
         return true;
     }
     /** Aki: bala como minibloque de hierro. Proyectil lanzable con el item
@@ -581,8 +603,10 @@ public class Behaviors {
         mathAnswer.remove(p.getUUID()); tag.remove("math_answer");
         int n=tag.getInt("copy_count");
         tag.putBoolean("math_unlocked",true);
+        tag.putLong("math_unlocked_until",p.level().getGameTime()+1000); // 50s (nota 23)
         p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-            "Math correcto: "+n+" skills copiadas desbloqueadas en el slot de Math (sin aprenderlas). Usa Math Set3 para usarlas todas a la vez."),false);
+            "Math correcto: usaras estas skills: "+mathCopiedNames(tag)
+            +"\nDesbloqueadas 50s en el slot de Math (sin aprenderlas). Set3 las usa todas a la vez, cooldown 0,1s."),false);
     }
     static void particles(Entity e,net.minecraft.core.particles.ParticleOptions p,int n,double spread){
         if(e.level() instanceof ServerLevel sl)
@@ -746,40 +770,69 @@ public class Behaviors {
     }
     static String oilKey(Level lvl,BlockPos p){ return lvl.dimension().location()+"|"+p.getX()+"|"+p.getY()+"|"+p.getZ(); }
     static int oilFloor(LivingEntity e){
-        // Aceite = agua colocada (sin fluido propio; la textura de pantano no se puede sin registrar fluido).
-        // Arde si toca fuego/lava o si una entidad ardiendo pisa la zona (tickOil).
+        // Nota 24: SIN agua. Zona de aceite marcada con particulas oscuras
+        // sobre el suelo durante 30s; si le pones fuego de cualquier tipo
+        // (mechero, carga ignea, fuego, lava, magma, hoguera, entidad
+        // ardiendo, proyectil en llamas o Black Flame) crea muchos fuegos
+        // negros (fuego + humo negro denso + dano) en toda la zona.
         int placed=0; BlockPos base=e.blockPosition();
         for(int x=-3;x<=3;x++) for(int z=-3;z<=3;z++){
             if(x*x+z*z>10) continue;
             BlockPos p=base.offset(x,0,z);
             if(e.level().getBlockState(p).isAir()&&e.level().getBlockState(p.below()).isSolid()){
-                e.level().setBlockAndUpdate(p,Blocks.WATER.defaultBlockState());
                 oilBlocks.put(oilKey(e.level(),p),e.level().getGameTime()+600); placed++;
+                oilParticles(e.level(),p);
             }
         }
-        NarutsakaSkill.msg(e,"Ace: suelo de aceite ("+placed+" bloques; se prende con mechero, fuego, lava o Black Flame)");
+        if(placed>0) NarutsakaSkill.msg(e,"Ace: zona de aceite con particulas ("+placed
+            +" casillas, 30s; ponle fuego de cualquier tipo y crea fuegos negros)");
         return placed;
     }
-    /** Prende el aceite de Ace cerca de un punto (mechero, Black Flame...).
-        Convierte el agua-aceite en fuego y dana a quien este encima.
-        Devuelve cuantos bloques han prendido. */
+    static void oilParticles(Level level,BlockPos p){
+        if(level instanceof ServerLevel sl){
+            sl.sendParticles(ParticleTypes.SMOKE,p.getX()+0.5,p.getY()+0.15,p.getZ()+0.5,6,0.35,0.05,0.35,0.01);
+            sl.sendParticles(ParticleTypes.ASH,p.getX()+0.5,p.getY()+0.3,p.getZ()+0.5,4,0.35,0.15,0.35,0.01);
+        }
+    }
+    /** Fuego negro de Ace en una casilla: fuego real + humo negro denso. */
+    static void blackFireAt(Level level,BlockPos p,LivingEntity source){
+        if(level.getBlockState(p).isAir()&&level.getBlockState(p.below()).isSolid())
+            level.setBlockAndUpdate(p,Blocks.FIRE.defaultBlockState());
+        if(level instanceof ServerLevel sl){
+            sl.sendParticles(ParticleTypes.LARGE_SMOKE,p.getX()+0.5,p.getY()+0.6,p.getZ()+0.5,25,0.4,0.6,0.4,0.03);
+            sl.sendParticles(ParticleTypes.SMOKE,p.getX()+0.5,p.getY()+0.4,p.getZ()+0.5,25,0.4,0.4,0.4,0.02);
+            sl.sendParticles(ParticleTypes.FLAME,p.getX()+0.5,p.getY()+0.4,p.getZ()+0.5,10,0.35,0.35,0.35,0.02);
+        }
+        level.getEntitiesOfClass(LivingEntity.class,new net.minecraft.world.phys.AABB(p).inflate(1),
+            y->y!=source&&y.isAlive()).forEach(y->{ y.setRemainingFireTicks(120);
+                y.hurt(source!=null?source.damageSources().inFire():y.damageSources().inFire(),15); });
+    }
+    /** Prende la zona de aceite de Ace cerca de un punto: TODA la zona que
+        toque el radio crea fuegos negros. Devuelve casillas prendidas. */
     public static int igniteOilNear(Level level,BlockPos center,double radius,LivingEntity source){
+        // Si el fuego toca una casilla, arde la zona entera conectada a ella:
+        // primero se localizan las casillas alcanzadas y luego se prende todo
+        // el aceite a <=7 bloques de cualquiera de ellas (la zona de Ace).
+        List<BlockPos> hit=new ArrayList<>();
+        for(String key:oilBlocks.keySet()){
+            String[] parts=key.split("\\|");
+            if(parts.length!=4||!parts[0].equals(level.dimension().location().toString())) continue;
+            BlockPos p=new BlockPos(Integer.parseInt(parts[1]),Integer.parseInt(parts[2]),Integer.parseInt(parts[3]));
+            if(p.distSqr(center)<=radius*radius) hit.add(p);
+        }
+        if(hit.isEmpty()) return 0;
         int lit=0;
         for(String key:new ArrayList<>(oilBlocks.keySet())){
             String[] parts=key.split("\\|");
             if(parts.length!=4||!parts[0].equals(level.dimension().location().toString())) continue;
             BlockPos p=new BlockPos(Integer.parseInt(parts[1]),Integer.parseInt(parts[2]),Integer.parseInt(parts[3]));
-            if(p.distSqr(center)>radius*radius) continue;
+            boolean inZone=false;
+            for(BlockPos h:hit) if(p.distSqr(h)<=49){ inZone=true; break; }
+            if(!inZone) continue;
             oilBlocks.remove(key);
-            if(level.getBlockState(p).is(Blocks.WATER)){
-                level.setBlockAndUpdate(p,Blocks.FIRE.defaultBlockState()); lit++;
-                level.getEntitiesOfClass(LivingEntity.class,new net.minecraft.world.phys.AABB(p).inflate(1),
-                    y->y!=source&&y.isAlive()).forEach(y->{ y.setRemainingFireTicks(100);
-                        y.hurt(source!=null?source.damageSources().inFire()
-                            :y.damageSources().inFire(),10); });
-            }
+            blackFireAt(level,p,source); lit++;
         }
-        if(lit>0&&source!=null) NarutsakaSkill.msg(source,"Ace: aceite prendido ("+lit+" bloques)");
+        if(lit>0&&source!=null) NarutsakaSkill.msg(source,"Ace: aceite prendido, "+lit+" fuegos negros");
         return lit;
     }
     public static boolean isOilBlock(Level level,BlockPos p){
@@ -787,33 +840,25 @@ public class Behaviors {
     }
     static void tickOil(LivingEntity owner){
         long now=owner.level().getGameTime();
-        oilBlocks.entrySet().removeIf(en->{
-            String[] parts=en.getKey().split("\\|");
-            if(parts.length!=4||!parts[0].equals(owner.level().dimension().location().toString())) return false;
+        // Copia: igniteOilNear modifica oilBlocks durante la iteracion.
+        for(String key:new ArrayList<>(oilBlocks.keySet())){
+            Long expiry=oilBlocks.get(key); if(expiry==null) continue;
+            String[] parts=key.split("\\|");
+            if(parts.length!=4||!parts[0].equals(owner.level().dimension().location().toString())) continue;
             BlockPos p=new BlockPos(Integer.parseInt(parts[1]),Integer.parseInt(parts[2]),Integer.parseInt(parts[3]));
-            if(p.distSqr(owner.blockPosition())>64*64) return false;
+            if(p.distSqr(owner.blockPosition())>64*64) continue;
+            if(now>=expiry){ oilBlocks.remove(key); continue; }
+            oilParticles(owner.level(),p); // la zona se ve sin agua (nota 24)
             boolean ignite=false;
-            for(BlockPos q:new BlockPos[]{p.above(),p.north(),p.south(),p.east(),p.west()}){
+            for(BlockPos q:new BlockPos[]{p,p.above(),p.below(),p.north(),p.south(),p.east(),p.west()}){
                 var st=owner.level().getBlockState(q);
-                if(st.is(Blocks.FIRE)||st.is(Blocks.SOUL_FIRE)||st.is(Blocks.LAVA)||st.is(Blocks.MAGMA_BLOCK)) ignite=true;
+                if(st.is(Blocks.FIRE)||st.is(Blocks.SOUL_FIRE)||st.is(Blocks.LAVA)
+                    ||st.is(Blocks.MAGMA_BLOCK)||st.is(Blocks.CAMPFIRE)||st.is(Blocks.SOUL_CAMPFIRE)) ignite=true;
             }
             if(!ignite) for(LivingEntity x:owner.level().getEntitiesOfClass(LivingEntity.class,
                     new net.minecraft.world.phys.AABB(p).inflate(0.5),y->y.isOnFire())) ignite=true;
-            if(ignite){
-                if(owner.level().getBlockState(p).is(Blocks.WATER))
-                    owner.level().setBlockAndUpdate(p,Blocks.FIRE.defaultBlockState());
-                owner.level().getEntitiesOfClass(LivingEntity.class,new net.minecraft.world.phys.AABB(p).inflate(1),
-                    y->y!=owner&&y.isAlive()).forEach(y->{ y.setRemainingFireTicks(100);
-                        y.hurt(owner.damageSources().inFire(),10); });
-                return true;
-            }
-            if(now>=en.getValue()){
-                if(owner.level().getBlockState(p).is(Blocks.WATER))
-                    owner.level().setBlockAndUpdate(p,Blocks.AIR.defaultBlockState());
-                return true;
-            }
-            return false;
-        });
+            if(ignite){ igniteOilNear(owner.level(),p,2,owner); }
+        }
     }
     /** Ace: el objetivo aceitado recibe +50% de dano durante 5s. */
     public static float oilDamageMultiplier(LivingEntity victim){
@@ -822,10 +867,13 @@ public class Behaviors {
     }
     // --- Ari ---
     static boolean isInsect(LivingEntity t){
+        // Por tokens exactos: "ant" como substring casaba con giant/plant y
+        // Ari generaba gigantes y bulbos (nota 21).
         String path=BuiltInRegistries.ENTITY_TYPE.getKey(t.getType()).getPath();
+        Set<String> tokens=new HashSet<>(Arrays.asList(path.split("_")));
         for(String k:new String[]{"spider","ant","silverfish","wasp","centipede","caterpillar","moth",
-                "beetle","insect","scorpion","mantis","bee","fly","mosquito","termite","cockroach"})
-            if(path.contains(k)) return true;
+                "beetle","insect","scorpion","mantis","bee","fly","mosquito","termite","cockroach","endermite"})
+            if(tokens.contains(k)) return true;
         return false;
     }
     static void tameInsects(LivingEntity e){
@@ -848,42 +896,44 @@ public class Behaviors {
             return false;
         });
     }
+    /** IDs exactos de insectos invocables por Ari (nota 21: nada de gigantes
+        ni bulbos; el escaneo por substring del registro los colaba). */
+    static final String[] ARI_INSECTS={"tensura:giant_ant","tensura:army_wasp","tensura:black_spider",
+        "tensura:knight_spider","tensura:evil_centipede","tensura:hell_caterpillar",
+        "tensura:hell_moth","minecraft:spider","minecraft:cave_spider","minecraft:silverfish",
+        "minecraft:bee","minecraft:endermite"};
     static boolean ariSummon(LivingEntity e){
-        // Gasta 2% de vida maxima (severance aproximada) y genera un insecto aleatorio domesticado;
-        // si muere, recuperas ese 2% (Events -> ariDeathRefund).
-        // Insectos de los mods incluidos a proposito (nota de Izan): los de
-        // Tensura por ID exacto primero, y luego cualquier insecto registrado
-        // por cualquier mod del pack cuyo ID lo parezca.
+        // Nota 22: quita VIDA MAXIMA de verdad (severance): modificador de
+        // atributo -2% por insecto invocado, que se retira cuando muere.
+        // Antes solo bajaba la vida actual y por eso "no quitaba vida maxima".
         List<EntityType<?>> types=new ArrayList<>();
-        for(String id:new String[]{"tensura:giant_ant","tensura:army_wasp","tensura:black_spider",
-                "tensura:knight_spider","tensura:evil_centipede","tensura:hell_caterpillar",
-                "tensura:hell_moth","minecraft:spider","minecraft:cave_spider","minecraft:silverfish",
-                "minecraft:bee"})
+        for(String id:ARI_INSECTS)
             BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.parse(id))
                 .ifPresent(t->{ if(!types.contains(t)) types.add(t); });
-        for(var entry:BuiltInRegistries.ENTITY_TYPE.entrySet()){
-            String path=entry.getKey().location().getPath();
-            if(path.contains("spawn_egg")||path.endsWith("_body")||path.contains("boss")) continue;
-            for(String k:new String[]{"spider","silverfish","giant_ant","ant","wasp","centipede",
-                    "caterpillar","moth","beetle","scorpion","mantis","termite","cockroach","insect"})
-                if(path.contains(k)){ if(!types.contains(entry.getValue())) types.add(entry.getValue()); break; }
-        }
         if(types.isEmpty()){ NarutsakaSkill.msg(e,"Ari: no hay insectos invocables en el pack"); return false; }
         float cost=e.getMaxHealth()*0.02f;
-        // Reintenta con otro tipo si el elegido no se puede crear como Mob
-        // (algunos insectos de mods son partes o entidades especiales).
         for(int attempt=0;attempt<8;attempt++){
             EntityType<?> type=types.get(R.nextInt(types.size()));
             Entity spawned;
             try{ spawned=type.create(e.level()); }catch(Throwable ex){ continue; }
             if(spawned instanceof Mob m){
-                e.setHealth(Math.max(1f,e.getHealth()-cost));
+                float maxBefore=e.getMaxHealth();
+                var attrInst=e.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+                if(attrInst!=null){
+                    var modId=ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,
+                        "ari_severance_"+m.getUUID().toString().replace("-",""));
+                    attrInst.removeModifier(modId);
+                    attrInst.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
+                        modId,-0.02,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                }
+                if(e.getHealth()>e.getMaxHealth()) e.setHealth(e.getMaxHealth());
                 m.moveTo(e.getX()+1,e.getY(),e.getZ());
                 if(m instanceof TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
                 e.level().addFreshEntity(m);
                 ariTamed.put(m.getUUID(),e.getUUID()); ariSummoned.put(m.getUUID(),cost);
                 particles(m,ParticleTypes.HEART,30,1);
-                NarutsakaSkill.msg(e,"Ari: "+m.getName().getString()+" invocado (-2% vida, te la devuelve si muere)");
+                NarutsakaSkill.msg(e,"Ari: "+m.getName().getString()+" invocado (vida maxima "
+                    +(int)maxBefore+" -> "+(int)e.getMaxHealth()+", -2%; se recupera si muere)");
                 return true;
             }
         }
@@ -896,8 +946,10 @@ public class Behaviors {
         if(refund==null||ownerId==null||!(dead.level() instanceof ServerLevel sl)) return;
         Entity owner=sl.getEntity(ownerId);
         if(owner instanceof LivingEntity le&&le.isAlive()){
-            le.setHealth(Math.min(le.getMaxHealth(),le.getHealth()+refund));
-            NarutsakaSkill.msg(le,"Ari: tu insecto ha muerto, recuperas el 2% de vida");
+            var attrInst=le.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+            if(attrInst!=null) attrInst.removeModifier(ResourceLocation.fromNamespaceAndPath(
+                NarutsakaTensura.MODID,"ari_severance_"+dead.getUUID().toString().replace("-","")));
+            NarutsakaSkill.msg(le,"Ari: tu insecto ha muerto, recuperas el 2% de vida maxima (ahora "+(int)le.getMaxHealth()+")");
         }
     }
     // --- Drew ---

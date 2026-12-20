@@ -160,7 +160,7 @@ public class Races {
             switch(id){
                 case "cucaracha" -> {
                     m.put(new EvolutionRequirement.EPRequirement(50000),1f);
-                    m.put(new CounterRequirement("Matar Giant Ants a punos","narutsaka_giant_ant_fists",15),1f);
+                    m.put(new CounterRequirement("Matar aranas o aranas de cueva a punos","narutsaka_spider_fists",15),1f);
                 }
                 case "blattodea" -> {
                     m.put(new EvolutionRequirement.EPRequirement(200000),1f);

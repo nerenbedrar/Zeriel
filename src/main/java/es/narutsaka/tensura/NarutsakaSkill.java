@@ -43,7 +43,7 @@ public class NarutsakaSkill extends Skill {
         // Se muestran en la propia skill con setCoolDown(ticks, modo) y se
         // fuerzan en Behaviors con mapa propio sincronizado con ese valor.
         return switch(id){
-            case "aki" -> mode==1?10:60;               // metralleta 0,5s, disparo potente 3s
+            case "aki" -> mode==1?20:60;               // metralleta 1s, sniper/disparo potente 3s (nota 19)
             case "iraklis" -> switch(mode){case 1->600;case 4->200;case 6->3600;default->60;}; // Alcmión
             case "uraume" -> switch(mode){case 3->200;case 4->300;default->40;};
             case "neren" -> mode==1?300:mode==2?100:40;
@@ -56,12 +56,12 @@ public class NarutsakaSkill extends Skill {
             case "honekushi" -> mode==1?200:100;
             case "sura" -> 40;
             case "francisco" -> mode==1?200:100;
-            case "math" -> mode==1?100:mode==2?20:100; // Copy 5s, Use 1s, Usar las 5: 5s
+            case "math" -> mode==1?100:mode==2?20:2;   // Copy 5s, Use 1s, Usar las 5: 0,1s (nota 23)
             case "masachika" -> 200;
             case "nikola" -> 60;
             case "tsuki","kurt" -> 60;
             case "ace" -> mode==1?60:200;
-            case "ari" -> 20;                          // crear insectos: 1s (nota de Izan)
+            case "ari" -> 10;                          // crear insectos: 0,5s (nota 21, menor cooldown)
             case "drew" -> mode==1?60:300;
             case "grate" -> 300;
             case "kuro_ultimate" -> mode==1?300:100;

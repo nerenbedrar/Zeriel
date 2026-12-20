@@ -19,17 +19,19 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import java.util.*;
 public class Events {
-    // Ultimo golpe a punos a una Giant Ant: victima -> jugador (y cuando).
+    // Ultimo golpe a punos a una arana: victima -> jugador (y cuando).
     // El contador de evolucion no depende solo de la fuente de muerte, que
     // en Tensura a veces no acredita al jugador (nota: no funcionaba).
     static final java.util.Map<java.util.UUID,java.util.UUID> antFistHit=new java.util.HashMap<>();
     static final java.util.Map<java.util.UUID,Long> antFistHitAt=new java.util.HashMap<>();
-    static boolean isGiantAnt(LivingEntity t){
+    /** Nota 18: la evolucion a Cucaracha ahora es matando aranas o aranas
+        de cueva a punos (las Giant Ants seguian sin contar). Incluye las
+        aranas de Tensura black_spider/knight_spider. */
+    static boolean isSpiderForKuro(LivingEntity t){
         var id=BuiltInRegistries.ENTITY_TYPE.getKey(t.getType());
         String path=id==null?"":id.getPath();
-        String name=t.getName().getString().toLowerCase();
-        return path.equals("giant_ant")||path.contains("giant_ant")
-            ||name.contains("giant ant")||name.contains("hormiga gigante");
+        return path.equals("spider")||path.equals("cave_spider")
+            ||path.equals("black_spider")||path.equals("knight_spider");
     }
     static boolean has(LivingEntity e,String id){
         return SkillAPI.getSkillsFrom(e).getSkill(
@@ -51,7 +53,7 @@ public class Events {
         // Kurt espinas X + Tsuki adaptación 1% por golpe + Bin shield espinas
         NeoForge.EVENT_BUS.addListener((LivingDamageEvent.Post ev)->{
             LivingEntity victim=ev.getEntity();
-            if(isGiantAnt(victim)&&ev.getSource().getEntity() instanceof Player fist
+            if(isSpiderForKuro(victim)&&ev.getSource().getEntity() instanceof Player fist
                     &&fist.getMainHandItem().isEmpty()&&!fist.level().isClientSide){
                 antFistHit.put(victim.getUUID(),fist.getUUID());
                 antFistHitAt.put(victim.getUUID(),fist.level().getGameTime());
@@ -99,16 +101,16 @@ public class Events {
                             +ev.getEntity().getName().getString()+" (+"+(long)gain+" EP, 10%)"); }
                 }
             }
-            // Contadores de evolucion Kuro (notas): Giant Ants a punos, Rimuru, Warden
+            // Contadores de evolucion Kuro (notas): aranas a punos, Rimuru, Warden
             if(!ev.getEntity().level().isClientSide){
                 var deadId=BuiltInRegistries.ENTITY_TYPE.getKey(ev.getEntity().getType());
                 String path=deadId==null?"":deadId.getPath();
                 String name=ev.getEntity().getName().getString().toLowerCase();
-                // Giant Ant a punos: cuenta si la fuente de muerte eres tu con
+                // Arana a punos: cuenta si la fuente de muerte eres tu con
                 // la mano principal vacia, o si tu ultimo golpe a punos fue
                 // hace menos de 10s aunque Tensura acredite la muerte a otra cosa.
                 Player killer=ev.getSource().getEntity() instanceof Player kp?kp:null;
-                if(isGiantAnt(ev.getEntity())){
+                if(isSpiderForKuro(ev.getEntity())){
                     java.util.UUID fistId=antFistHit.remove(ev.getEntity().getUUID());
                     Long fistAt=antFistHitAt.remove(ev.getEntity().getUUID());
                     Player fistPlayer=null;
@@ -118,11 +120,13 @@ public class Events {
                             &&sl2.getEntity(fistId) instanceof Player fp) fistPlayer=fp;
                     Player counter=(killer!=null&&killer.getMainHandItem().isEmpty())?killer:fistPlayer;
                     if(counter!=null){
-                        int n=counter.getPersistentData().getInt("narutsaka_giant_ant_fists")+1;
-                        counter.getPersistentData().putInt("narutsaka_giant_ant_fists",n);
-                        NarutsakaSkill.msg(counter,"Giant Ants a punos: "+n+"/15 (evolucion Cucaracha)");
+                        // Se conserva el progreso antiguo de Giant Ants si lo habia.
+                        int n=Math.max(counter.getPersistentData().getInt("narutsaka_spider_fists"),
+                            counter.getPersistentData().getInt("narutsaka_giant_ant_fists"))+1;
+                        counter.getPersistentData().putInt("narutsaka_spider_fists",n);
+                        NarutsakaSkill.msg(counter,"Aranas a punos: "+n+"/15 (evolucion Cucaracha)");
                     } else if(killer!=null){
-                        NarutsakaSkill.msg(killer,"Giant Ant muerta, pero no cuenta: tiene que ser a punos, con la mano principal vacia");
+                        NarutsakaSkill.msg(killer,"Arana muerta, pero no cuenta: tiene que ser a punos, con la mano principal vacia");
                     }
                 }
                 if(killer!=null){
@@ -199,10 +203,12 @@ public class Events {
                 if(Behaviors.grateReflect(victim,proj)) ev.setCanceled(true);
             }
         });
-        // Ace: el aceite se prende con mechero (flint and steel)
+        // Ace: la zona de aceite se prende con mechero o carga ignea (nota 24:
+        // fuego de cualquier tipo; el resto se detecta en tickOil/proyectiles)
         NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock ev)->{
             if(ev.getLevel().isClientSide) return;
-            if(!ev.getItemStack().is(net.minecraft.world.item.Items.FLINT_AND_STEEL)) return;
+            if(!ev.getItemStack().is(net.minecraft.world.item.Items.FLINT_AND_STEEL)
+                &&!ev.getItemStack().is(net.minecraft.world.item.Items.FIRE_CHARGE)) return;
             var pos=ev.getPos();
             int lit=Behaviors.igniteOilNear(ev.getLevel(),pos,2,ev.getEntity());
             if(lit==0) lit=Behaviors.igniteOilNear(ev.getLevel(),pos.above(),2,ev.getEntity());
