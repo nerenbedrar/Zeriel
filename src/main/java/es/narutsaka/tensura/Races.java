@@ -2,6 +2,7 @@ package es.narutsaka.tensura;
 import com.mojang.datafixers.util.Pair;
 import dev.architectury.registry.registries.RegistrySupplier;
 import io.github.manasmods.manascore.race.api.ManasRace;
+import io.github.manasmods.manascore.race.api.ManasRace.Difficulty;
 import io.github.manasmods.manascore.race.api.ManasRaceInstance;
 import io.github.manasmods.manascore.race.api.RaceAPI;
 import io.github.manasmods.manascore.skill.api.ManasSkill;
@@ -33,8 +34,8 @@ import java.util.*;
  * Aldea permanente en Cucaracha Divina.
  */
 public class Races {
-    public static final Map<String,RegistrySupplier<ManasRace>> ALL=new LinkedHashMap<>();
-    public static RegistrySupplier<ManasRace> KURO;
+    public static final Map<String,RegistrySupplier<? extends ManasRace>> ALL=new LinkedHashMap<>();
+    public static RegistrySupplier<? extends ManasRace> KURO;
     public static final String[] BASE_RACES={"kuro","orochi","arana"};
     public static final String[] ALL_RACES={"kuro","cucaracha","blattodea","cucaracha_divina",
         "orochi","orochi_dragon","orochi_rey_demonio","orochi_rey_dragon_demoniaco",
