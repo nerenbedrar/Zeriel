@@ -2,17 +2,43 @@ package es.narutsaka.tensura;
 import dev.architectury.registry.registries.RegistrySupplier;
 import io.github.manasmods.manascore.skill.api.ManasSkill;
 import io.github.manasmods.manascore.skill.api.SkillAPI;
+import io.github.manasmods.tensura.ability.skill.Skill;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 import java.util.function.Supplier;
 public class Skills {
     public static final Map<String,RegistrySupplier<ManasSkill>> ALL=new LinkedHashMap<>();
+    public static final String[] OLD_UNIQUE={"neren","nishio","honekushi","sura","nikola","francisco","tsuki","uraume",
+        "iraklis","michael","math","kurt","tanaka","nuke","ness","aki","james","masachika","bin"};
+    /** Unique nuevas SIN efectos todavia: registro, item, textura y descripcion placeholder.
+        Izan pondra que hacen en las notas del espacio narutsaka-tensura. */
+    public static final String[] EMPTY_UNIQUE={"gremmi","hiori","juhgram","kuni","miki","murasakibara","natsuki",
+        "roger","santiago","shade","sugaru","wolfgang","zack"};
+    /** Unique de las notas del espacio, con efectos. */
+    public static final String[] NOTE_UNIQUE={"ace","ari","drew","grate"};
+    /** Ultimate nuevas SIN efectos todavia. */
+    public static final String[] EMPTY_ULTIMATE={"izan","kumoko","orochi"};
+    /** Todas las Unique van al pool de reencarnacion/elegir raza/libro (nota general de Izan).
+        Las Ultimate NO van a ese pool. */
+    public static final String[] UNIQUE_IDS=concat(OLD_UNIQUE,EMPTY_UNIQUE,NOTE_UNIQUE);
+    public static final Set<String> EMPTY=new HashSet<>(Arrays.asList(concat(EMPTY_UNIQUE,EMPTY_ULTIMATE)));
+    static String[] concat(String[]... parts){
+        List<String> out=new ArrayList<>(); for(String[] p:parts) out.addAll(Arrays.asList(p));
+        return out.toArray(new String[0]);
+    }
     static RegistrySupplier<ManasSkill> reg(String id,int modes,boolean toggle,double acq,double... costs){
-        Supplier<ManasSkill> s=()->new NarutsakaSkill(id,modes,toggle,acq,costs);
+        return reg(id,Skill.SkillType.UNIQUE,modes,toggle,acq,costs);
+    }
+    static RegistrySupplier<ManasSkill> regUltimate(String id,int modes,boolean toggle,double acq,double... costs){
+        return reg(id,Skill.SkillType.ULTIMATE,modes,toggle,acq,costs);
+    }
+    static RegistrySupplier<ManasSkill> reg(String id,Skill.SkillType type,int modes,boolean toggle,double acq,double... costs){
+        Supplier<ManasSkill> s=()->new NarutsakaSkill(id,type,modes,toggle,acq,costs);
         var r=SkillAPI.getSkillRegistry().register(ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,id),s);
         ALL.put(id,r); return r;
     }
     public static void init(){
+        // Costes acordados: adquisicion 5000 magiculas, uso maximo 800 por modo.
         reg("neren",3,true,5000,500,200,100);
         reg("nishio",1,false,5000,800);
         reg("honekushi",2,true,5000,800,300);
@@ -32,5 +58,14 @@ public class Skills {
         reg("james",2,true,5000,400,700);
         reg("masachika",1,false,5000,800);
         reg("bin",2,true,5000,400,500);
+        for(String id:EMPTY_UNIQUE) reg(id,1,false,5000,0);
+        reg("ace",2,true,5000,300,500);
+        reg("ari",1,true,5000,400);
+        reg("drew",2,true,5000,300,500);
+        reg("grate",1,true,5000,800);
+        for(String id:EMPTY_ULTIMATE) regUltimate(id,1,false,5000,0);
+        // Ultimate Kuro (nota): solo evolucionando a Blattodea con Chosen One activado,
+        // sin item en creativo a proposito; se otorga en la evolucion y reemplaza a Chosen One.
+        regUltimate("kuro_ultimate",2,true,5000,400,800);
     }
 }

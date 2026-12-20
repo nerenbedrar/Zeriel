@@ -15,7 +15,11 @@ public class Items {
     public static final DeferredItem<Item> SKILL_DISC = ITEMS.registerSimpleItem("skill_disc", new Item.Properties().stacksTo(1));
     public static final java.util.Map<String,DeferredItem<Item>> SKILL_ITEMS=new java.util.LinkedHashMap<>();
     static {
-        for(String id:new String[]{"neren","nishio","honekushi","sura","nikola","francisco","tsuki","uraume","iraklis","michael","math","kurt","tanaka","nuke","ness","aki","james","masachika","bin"})
+        // Item para darse cada skill (click derecho). Ultimate Kuro sin item a proposito:
+        // solo se consigue evolucionando a Blattodea con Chosen One activado (nota de Izan).
+        for(String id:Skills.UNIQUE_IDS)
+            SKILL_ITEMS.put(id,ITEMS.register(id+"_skill",()->new SkillItem(id)));
+        for(String id:Skills.EMPTY_ULTIMATE)
             SKILL_ITEMS.put(id,ITEMS.register(id+"_skill",()->new SkillItem(id)));
     }
     public static final DeferredItem<Item> BONE_LANCE = ITEMS.registerSimpleItem("bone_lance", new Item.Properties().stacksTo(1).durability(500));

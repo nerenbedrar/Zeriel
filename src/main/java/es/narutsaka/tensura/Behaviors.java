@@ -18,6 +18,13 @@ import net.minecraft.world.entity.projectile.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.level.block.BonemealableBlock;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.phys.Vec3;
 import java.util.*;
 /** Comportamientos. Aproximaciones jugables documentadas en README. */
@@ -44,6 +51,16 @@ public class Behaviors {
     static final Map<UUID,Long> globalCooldownUntil=new HashMap<>();
     static final Map<String,Long> toggleUntil=new HashMap<>();
     static final Map<UUID,Double> cerberoBaseEP=new HashMap<>();
+    // --- Notas del espacio (Ace/Ari/Drew/Grate/Ultimate Kuro), estado en memoria ---
+    static final Map<UUID,Long> oiledUntil=new HashMap<>();          // Ace: objetivo aceitado (+dano)
+    static final Map<String,Long> oilBlocks=new HashMap<>();          // Ace: suelo de aceite dim|x|y|z -> caduca
+    static final Map<UUID,UUID> ariTamed=new HashMap<>();             // Ari: insecto -> dueno
+    static final Map<UUID,Float> ariSummoned=new HashMap<>();         // Ari: insecto invocado -> vida a devolver
+    static final Map<UUID,Long> pacifiedUntil=new HashMap<>();        // Ultimate Kuro Set1
+    static final Map<UUID,UUID> pacifiedOwner=new HashMap<>();
+    static final Map<UUID,Long> radioactiveUntil=new HashMap<>();     // Ultimate Kuro Set2
+    static final Map<UUID,List<ItemStack>> drewQueue=new HashMap<>(); // Drew: cola de nutrientes
+    static final Map<UUID,List<String>> nullificationsGranted=new HashMap<>(); // Ultimate Kuro toggle
 
     public static void toggle(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,boolean on){
         String key=e.getUUID()+":"+s.id;
@@ -61,6 +78,12 @@ public class Behaviors {
                 NarutsakaSkill.msg(e,on?"Bin: piel-armadura +60 (sin armadura puesta)":"Bin: piel-armadura desactivada"); }
             case "iraklis" -> { setFlight(e,on); attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",on?30:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS,"iraklis_tough",on?15:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); }
+            case "ace" -> NarutsakaSkill.msg(e,on?"Ace: la comida que sostengas se cocina sola":"Ace: cocina automatica apagada");
+            case "ari" -> { if(on) tameInsects(e);
+                NarutsakaSkill.msg(e,on?"Ari: insectos cercanos domesticados":"Ari: domesticacion apagada"); }
+            case "drew" -> NarutsakaSkill.msg(e,on?"Drew: cultivos creciendo a lo loco a 40 bloques":"Drew: crecimiento apagado");
+            case "grate" -> NarutsakaSkill.msg(e,on?"Grate: paras y devuelves proyectiles":"Grate: devolucion apagada");
+            case "kuro_ultimate" -> setAllNullifications(e,on);
             default -> {}
         }
     }
@@ -120,6 +143,11 @@ public class Behaviors {
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,"iraklis_speed",0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL); } }
             case "bin" -> applyBinArmor(e,on);
             case "sura" -> { /* gas pasivo en press */ }
+            case "ace" -> { if(on) cookHeld(e); tickOil(e); }
+            case "ari" -> { if(on){ tameInsects(e); ariFollow(e); } }
+            case "drew" -> { if(on) drewGrow(e); drewEatQueue(e); }
+            case "grate" -> { /* proyectiles en Events (ProjectileImpactEvent) */ }
+            case "kuro_ultimate" -> { if(on) setAllNullifications(e,true); tickRadioactive(e); tickPacified(e); }
             default -> {}
         }
         // marcas Nuke
@@ -173,6 +201,11 @@ public class Behaviors {
     }
     public static void press(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,int mode){
         if(mode<1) mode=1;
+        // Skills vacias: no hacen nada todavia (sin coste, sin cooldown, sin mastery)
+        if(Skills.EMPTY.contains(s.id)){
+            NarutsakaSkill.msg(e,s.id+": sin efectos todavia, pendiente de las notas del espacio");
+            return;
+        }
         long now=e.level().getGameTime();
         String ckey=e.getUUID()+":"+s.id+":"+mode;
         long ready=Math.max(cooldownUntil.getOrDefault(ckey,0L),globalCooldownUntil.getOrDefault(e.getUUID(),0L));
@@ -356,6 +389,39 @@ public class Behaviors {
                 NarutsakaSkill.msg(e,"Adaptación: mastery subiendo con los golpes"); }
             case "kurt" -> { e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,4));
                 particles(e,ParticleTypes.CRIT,40,1); NarutsakaSkill.msg(e,"Kurt: resistencia y espinas X"); }
+            case "ace" -> {
+                if(mode==1){ if(t!=null){ t.hurt(e.damageSources().mobAttack(e),8);
+                        oiledUntil.put(t.getUUID(),e.level().getGameTime()+100); // 5s recibiendo mas dano
+                        particles(t,ParticleTypes.FALLING_WATER,40,0.6);
+                        NarutsakaSkill.msg(e,"Ace: "+t.getName().getString()+" aceitado 5s (recibe +50% dano)");
+                    } else NarutsakaSkill.msg(e,"Ace: apunta a un enemigo"); }
+                else oilFloor(e);
+            }
+            case "ari" -> ariSummon(e);
+            case "drew" -> {
+                if(mode==1){ if(t!=null&&e.distanceTo(t)<=20){ t.hurt(e.damageSources().mobAttack(e),10);
+                        Vec3 pull=e.position().subtract(t.position()).normalize().scale(1.6);
+                        t.setDeltaMovement(pull.x,0.45,pull.z); t.hurtMarked=true;
+                        particles(t,ParticleTypes.HAPPY_VILLAGER,40,1);
+                        NarutsakaSkill.msg(e,"Drew: latigo beanstalk, "+t.getName().getString()+" atraido");
+                    } else NarutsakaSkill.msg(e,"Drew: apunta a un enemigo a 20 bloques o menos"); }
+                else drewNutrients(e);
+            }
+            case "grate" -> {
+                if(t!=null){ float self=e.getMaxHealth()*(0.10f+R.nextFloat()*0.10f); // 10-20% de su vida
+                    e.setHealth(Math.max(1f,e.getHealth()-self));
+                    float dmg=t.getMaxHealth()*(0.30f+R.nextFloat()*0.30f);          // 30-60% vida maxima objetivo
+                    beamParticles(e,ParticleTypes.CRIT);
+                    t.hurt(e.damageSources().mobAttack(e),dmg);
+                    NarutsakaSkill.msg(e,"Grate: disparo colateral ("+(int)dmg+" de dano, te cuesta "+(int)self+" de vida)");
+                } else NarutsakaSkill.msg(e,"Grate: apunta a un enemigo");
+            }
+            case "kuro_ultimate" -> {
+                if(mode==1){ int n=pacifyHostiles(e);
+                    NarutsakaSkill.msg(e,"Kuro: cucaracha amiga, "+n+" hostiles pacificados (jefes no)"); }
+                else { radioactiveUntil.put(e.getUUID(),e.level().getGameTime()+200); // 10s
+                    NarutsakaSkill.msg(e,"Kuro: radioactividad 10s, nube de 30 bloques"); }
+            }
             default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
         }
     }
@@ -533,6 +599,300 @@ public class Behaviors {
             NarutsakaSkill.msg(e,"Michael: convertido en "+stack.getHoverName().getString()+" (al suelo)"); }
         particles(e,ParticleTypes.END_ROD,40,1);
     }
+
+    // ================= Notas del espacio: Ace / Ari / Drew / Grate / Ultimate Kuro =================
+    static boolean isBoss(LivingEntity t){
+        String path=BuiltInRegistries.ENTITY_TYPE.getKey(t.getType()).getPath();
+        return t.getMaxHealth()>=250||path.contains("boss")||path.equals("wither")
+            ||path.equals("ender_dragon")||path.equals("warden");
+    }
+    // --- Ace ---
+    static final Map<String,String> COOKED=Map.ofEntries(
+        Map.entry("beef","cooked_beef"),Map.entry("porkchop","cooked_porkchop"),
+        Map.entry("chicken","cooked_chicken"),Map.entry("mutton","cooked_mutton"),
+        Map.entry("rabbit","cooked_rabbit"),Map.entry("cod","cooked_cod"),
+        Map.entry("salmon","cooked_salmon"),Map.entry("potato","baked_potato"),
+        Map.entry("kelp","dried_kelp"));
+    static void cookHeld(LivingEntity e){
+        for(EquipmentSlot slot:new EquipmentSlot[]{EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND}){
+            ItemStack st=e.getItemBySlot(slot); if(st.isEmpty()) continue;
+            var key=BuiltInRegistries.ITEM.getKey(st.getItem()); if(key==null) continue;
+            String path=key.getPath(), cookedPath=COOKED.get(path);
+            if(cookedPath==null&&path.startsWith("raw_")) cookedPath="cooked_"+path.substring(4);
+            if(cookedPath==null) continue;
+            var cooked=BuiltInRegistries.ITEM.getOptional(
+                ResourceLocation.fromNamespaceAndPath(key.getNamespace(),cookedPath));
+            if(cooked.isPresent()){
+                ItemStack out=new ItemStack(cooked.get(),st.getCount());
+                e.setItemSlot(slot,out); particles(e,ParticleTypes.FLAME,10,0.4);
+            }
+        }
+    }
+    static String oilKey(Level lvl,BlockPos p){ return lvl.dimension().location()+"|"+p.getX()+"|"+p.getY()+"|"+p.getZ(); }
+    static void oilFloor(LivingEntity e){
+        // Aceite = agua colocada (sin fluido propio; la textura de pantano no se puede sin registrar fluido).
+        // Arde si toca fuego/lava o si una entidad ardiendo pisa la zona (tickOil).
+        int placed=0; BlockPos base=e.blockPosition();
+        for(int x=-3;x<=3;x++) for(int z=-3;z<=3;z++){
+            if(x*x+z*z>10) continue;
+            BlockPos p=base.offset(x,0,z);
+            if(e.level().getBlockState(p).isAir()&&e.level().getBlockState(p.below()).isSolid()){
+                e.level().setBlockAndUpdate(p,Blocks.WATER.defaultBlockState());
+                oilBlocks.put(oilKey(e.level(),p),e.level().getGameTime()+600); placed++;
+            }
+        }
+        NarutsakaSkill.msg(e,"Ace: suelo de aceite ("+placed+" bloques, arde con fuego)");
+    }
+    static void tickOil(LivingEntity owner){
+        long now=owner.level().getGameTime();
+        oilBlocks.entrySet().removeIf(en->{
+            String[] parts=en.getKey().split("\\|");
+            if(parts.length!=4||!parts[0].equals(owner.level().dimension().location().toString())) return false;
+            BlockPos p=new BlockPos(Integer.parseInt(parts[1]),Integer.parseInt(parts[2]),Integer.parseInt(parts[3]));
+            if(p.distSqr(owner.blockPosition())>64*64) return false;
+            boolean ignite=false;
+            for(BlockPos q:new BlockPos[]{p.above(),p.north(),p.south(),p.east(),p.west()}){
+                var st=owner.level().getBlockState(q);
+                if(st.is(Blocks.FIRE)||st.is(Blocks.LAVA)||st.is(Blocks.MAGMA_BLOCK)) ignite=true;
+            }
+            if(!ignite) for(LivingEntity x:owner.level().getEntitiesOfClass(LivingEntity.class,
+                    new net.minecraft.world.phys.AABB(p).inflate(0.5),y->y.isOnFire())) ignite=true;
+            if(ignite){
+                if(owner.level().getBlockState(p).is(Blocks.WATER))
+                    owner.level().setBlockAndUpdate(p,Blocks.FIRE.defaultBlockState());
+                owner.level().getEntitiesOfClass(LivingEntity.class,new net.minecraft.world.phys.AABB(p).inflate(1),
+                    y->y!=owner&&y.isAlive()).forEach(y->{ y.setRemainingFireTicks(100);
+                        y.hurt(owner.damageSources().inFire(),10); });
+                return true;
+            }
+            if(now>=en.getValue()){
+                if(owner.level().getBlockState(p).is(Blocks.WATER))
+                    owner.level().setBlockAndUpdate(p,Blocks.AIR.defaultBlockState());
+                return true;
+            }
+            return false;
+        });
+    }
+    /** Ace: el objetivo aceitado recibe +50% de dano durante 5s. */
+    public static float oilDamageMultiplier(LivingEntity victim){
+        Long until=oiledUntil.get(victim.getUUID());
+        return until!=null&&victim.level().getGameTime()<until?1.5f:1f;
+    }
+    // --- Ari ---
+    static boolean isInsect(LivingEntity t){
+        String path=BuiltInRegistries.ENTITY_TYPE.getKey(t.getType()).getPath();
+        for(String k:new String[]{"spider","ant","silverfish","wasp","centipede","caterpillar","moth",
+                "beetle","insect","scorpion","mantis","bee","fly","mosquito","termite","cockroach"})
+            if(path.contains(k)) return true;
+        return false;
+    }
+    static void tameInsects(LivingEntity e){
+        for(LivingEntity t:NarutsakaSkill.around(e,24)){
+            if(!isInsect(t)||!(t instanceof Mob m)) continue;
+            ariTamed.put(t.getUUID(),e.getUUID());
+            if(m instanceof TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
+            if(m.getTarget()==e) m.setTarget(null);
+        }
+    }
+    static void ariFollow(LivingEntity e){
+        ariTamed.entrySet().removeIf(en->{
+            if(!en.getValue().equals(e.getUUID())) return false;
+            Entity t=((ServerLevel)e.level()).getEntity(en.getKey());
+            if(!(t instanceof Mob m)||!t.isAlive()) return true;
+            if(m.getTarget()==e) m.setTarget(null);
+            LivingEntity target=NarutsakaSkill.target(e,24);
+            if(target!=null&&target!=m&&isInsect(target)==false) m.setTarget(target);
+            else if(m.distanceTo(e)>6) m.getNavigation().moveTo(e,1.2);
+            return false;
+        });
+    }
+    static void ariSummon(LivingEntity e){
+        // Gasta 2% de vida maxima (severance aproximada) y genera un insecto aleatorio domesticado;
+        // si muere, recuperas ese 2% (Events -> ariDeathRefund).
+        List<EntityType<?>> types=new ArrayList<>();
+        for(var entry:BuiltInRegistries.ENTITY_TYPE.entrySet()){
+            String path=entry.getKey().location().getPath();
+            if(path.contains("spawn_egg")) continue;
+            for(String k:new String[]{"spider","silverfish","giant_ant","wasp","centipede","caterpillar","moth","beetle"})
+                if(path.contains(k)){ types.add(entry.getValue()); break; }
+        }
+        if(types.isEmpty()){ NarutsakaSkill.msg(e,"Ari: no hay insectos invocables en el pack"); return; }
+        float cost=e.getMaxHealth()*0.02f;
+        e.setHealth(Math.max(1f,e.getHealth()-cost));
+        EntityType<?> type=types.get(R.nextInt(types.size()));
+        Entity spawned=type.create(e.level());
+        if(spawned instanceof Mob m){
+            m.moveTo(e.getX()+1,e.getY(),e.getZ());
+            if(m instanceof TamableAnimal ta&&e instanceof Player pl){ ta.setTame(true,true); ta.setOwnerUUID(pl.getUUID()); }
+            e.level().addFreshEntity(m);
+            ariTamed.put(m.getUUID(),e.getUUID()); ariSummoned.put(m.getUUID(),cost);
+            particles(m,ParticleTypes.HEART,30,1);
+            NarutsakaSkill.msg(e,"Ari: "+m.getName().getString()+" invocado (-2% vida, te la devuelve si muere)");
+        }
+    }
+    public static void ariDeathRefund(LivingEntity dead){
+        Float refund=ariSummoned.remove(dead.getUUID());
+        UUID ownerId=ariTamed.remove(dead.getUUID());
+        if(refund==null||ownerId==null||!(dead.level() instanceof ServerLevel sl)) return;
+        Entity owner=sl.getEntity(ownerId);
+        if(owner instanceof LivingEntity le&&le.isAlive()){
+            le.setHealth(Math.min(le.getMaxHealth(),le.getHealth()+refund));
+            NarutsakaSkill.msg(le,"Ari: tu insecto ha muerto, recuperas el 2% de vida");
+        }
+    }
+    // --- Drew ---
+    static void drewGrow(LivingEntity e){
+        if(!(e.level() instanceof ServerLevel sl)) return;
+        // 1000x aproximado: muestreo amplio a 40 bloques + bone meal repetido;
+        // cada 8s (160 ticks) una pasada fuerte, el resto pasadas normales cada segundo.
+        int samples=e.tickCount%160==0?400:120;
+        int grown=0;
+        for(int k=0;k<samples;k++){
+            BlockPos p=e.blockPosition().offset(R.nextInt(81)-40,R.nextInt(9)-4,R.nextInt(81)-40);
+            var state=sl.getBlockState(p);
+            if(state.getBlock() instanceof BonemealableBlock b&&b.isValidBonemealTarget(sl,p,state)){
+                for(int j=0;j<8;j++){ var st2=sl.getBlockState(p);
+                    if(st2.getBlock() instanceof BonemealableBlock b2&&b2.isValidBonemealTarget(sl,p,st2))
+                        b2.performBonemeal(sl,sl.getRandom(),p,st2); else break; }
+                grown++;
+            }
+        }
+        if(grown>0&&e.tickCount%160==0) particles(e,ParticleTypes.HAPPY_VILLAGER,60,4);
+    }
+    static int nutrientPriority(ItemStack st){
+        String path=BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+        if(path.contains("mana")&&path.contains("crystal")) return 0;
+        if(path.contains("essence")||path.contains("crystal")) return 1;
+        return 2;
+    }
+    static void drewNutrients(LivingEntity e){
+        if(!(e instanceof Player p)) return;
+        List<ItemStack> taken=new ArrayList<>();
+        for(int slot=0;slot<p.getInventory().getContainerSize();slot++){
+            ItemStack st=p.getInventory().getItem(slot); if(st.isEmpty()) continue;
+            String path=BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+            boolean consumable=st.get(DataComponents.FOOD)!=null||path.contains("essence")
+                ||(path.contains("mana")&&path.contains("crystal"));
+            if(consumable){ taken.add(st.copy()); p.getInventory().setItem(slot,ItemStack.EMPTY); }
+        }
+        if(taken.isEmpty()){ NarutsakaSkill.msg(e,"Drew: no llevas consumibles"); return; }
+        taken.sort(Comparator.comparingInt(Behaviors::nutrientPriority));
+        List<ItemStack> queue=drewQueue.computeIfAbsent(e.getUUID(),k->new ArrayList<>());
+        int immediate=0;
+        for(ItemStack st:taken){
+            if(nutrientPriority(st)<2){ eatOne(p,st); immediate++; } // cristales/essence de golpe
+            else queue.add(st);                                       // comida en cola segun saturacion
+        }
+        queue.sort((a,b)->Float.compare(saturation(b),saturation(a)));
+        NarutsakaSkill.msg(e,"Drew: nutrientes en cola ("+immediate+" de golpe, "+queue.size()+" en cola)");
+    }
+    static float saturation(ItemStack st){
+        FoodProperties f=st.get(DataComponents.FOOD); return f==null?0:f.saturation();
+    }
+    static void eatOne(Player p,ItemStack st){
+        if(st.isEmpty()) return;
+        ItemStack one=st.copyWithCount(1);
+        one.finishUsingItem(p.level(),p);
+        st.shrink(1);
+    }
+    static void drewEatQueue(LivingEntity e){
+        if(!(e instanceof Player p)) return;
+        List<ItemStack> queue=drewQueue.get(e.getUUID());
+        if(queue==null||queue.isEmpty()) return;
+        queue.removeIf(ItemStack::isEmpty);
+        if(!queue.isEmpty()&&p.getFoodData().getFoodLevel()<20){
+            ItemStack st=queue.get(0); eatOne(p,st);
+            if(st.isEmpty()) queue.remove(0);
+        }
+    }
+    // --- Grate: proyectiles en Events ---
+    /** Devuelve el proyectil mas fuerte hacia quien lo disparo. true si lo ha parado. */
+    public static boolean grateReflect(LivingEntity owner,Projectile proj){
+        Entity shooter=proj.getOwner();
+        if(shooter==owner) return false;
+        Vec3 back=proj.getDeltaMovement().scale(-1.8);
+        if(shooter instanceof LivingEntity le)
+            back=le.getEyePosition().subtract(proj.position()).normalize().scale(Math.max(2.0,proj.getDeltaMovement().length()*1.8));
+        proj.setDeltaMovement(back); proj.hurtMarked=true; proj.setOwner(owner);
+        particles(owner,ParticleTypes.CRIT,30,1);
+        NarutsakaSkill.msg(owner,"Grate: proyectil parado y devuelto mas fuerte");
+        return true;
+    }
+    // --- Ultimate Kuro ---
+    static void setAllNullifications(LivingEntity e,boolean on){
+        if(on){
+            List<String> granted=nullificationsGranted.computeIfAbsent(e.getUUID(),k->new ArrayList<>());
+            for(String id:Races.NULLIFICATIONS){
+                if(!Races.hasSkill(e,"tensura",id)){ Races.grant(e,id); if(!granted.contains(id)) granted.add(id); }
+                // activarlas todas a la vez
+                SkillAPI.getSkillsFrom(e).getSkill(ResourceLocation.fromNamespaceAndPath("tensura",id))
+                    .ifPresent(inst->{ if(inst.canBeToggled(e)) inst.setToggled(true); });
+            }
+        } else {
+            List<String> granted=nullificationsGranted.remove(e.getUUID());
+            if(granted!=null) for(String id:granted){
+                ManasSkill s=Races.tensuraSkill(id);
+                if(s!=null) SkillAPI.getSkillsFrom(e).forgetSkill(s);
+            }
+        }
+        NarutsakaSkill.msg(e,on?"Kuro: todas las anulaciones activas":"Kuro: anulaciones desactivadas");
+    }
+    static int pacifyHostiles(LivingEntity e){
+        int n=0; long until=e.level().getGameTime()+600; // 30s
+        for(LivingEntity t:NarutsakaSkill.around(e,32)){
+            if(!(t instanceof Mob m)||isBoss(t)) continue;
+            if(t instanceof Monster||t instanceof NeutralMob){
+                m.setTarget(null); m.setLastHurtByMob(null);
+                pacifiedUntil.put(t.getUUID(),until); pacifiedOwner.put(t.getUUID(),e.getUUID()); n++;
+            }
+        }
+        return n;
+    }
+    static void tickPacified(LivingEntity e){
+        long now=e.level().getGameTime();
+        pacifiedUntil.entrySet().removeIf(en->{
+            if(!e.getUUID().equals(pacifiedOwner.get(en.getKey()))) return false;
+            Entity t=((ServerLevel)e.level()).getEntity(en.getKey());
+            if(!(t instanceof Mob m)||!t.isAlive()||now>=en.getValue()){ pacifiedOwner.remove(en.getKey()); return true; }
+            if(m.getTarget()==e) m.setTarget(null);
+            return false;
+        });
+    }
+    static void tickRadioactive(LivingEntity e){
+        Long until=radioactiveUntil.get(e.getUUID());
+        if(until==null) return;
+        if(e.level().getGameTime()>=until){ radioactiveUntil.remove(e.getUUID());
+            NarutsakaSkill.msg(e,"Kuro: radioactividad terminada"); return; }
+        particles(e,ParticleTypes.ITEM_SLIME,80,6);
+        // mas de 300 de dano espiritual por segundo a 30 bloques (magico como aproximacion)
+        for(LivingEntity t:NarutsakaSkill.around(e,30))
+            if(t.isAlive()) t.hurt(e.damageSources().magic(),301);
+    }
+    // --- Razas: comportamiento continuo (vuelo, neutrales, heroe de la aldea) ---
+    public static void raceTick(Player p){
+        if(p.level().isClientSide||p.tickCount%20!=0) return;
+        String race=Races.raceId(p);
+        boolean flightRace=race.equals("blattodea")||race.equals("cucaracha_divina");
+        if(flightRace){ p.getAbilities().mayfly=true; p.onUpdateAbilities();
+            p.getPersistentData().putBoolean("narutsaka_race_flight",true); }
+        else if(p.getPersistentData().getBoolean("narutsaka_race_flight")&&!p.isCreative()){
+            p.getPersistentData().putBoolean("narutsaka_race_flight",false);
+            p.getAbilities().mayfly=false; p.getAbilities().flying=false; p.onUpdateAbilities();
+        }
+        if(race.equals("cucaracha")||race.equals("blattodea")){
+            // reputacion -18/-100: las entidades neutrales se vuelven hostiles
+            for(LivingEntity t:NarutsakaSkill.around(p,16))
+                if(t instanceof Mob m&&t instanceof NeutralMob&&!(t instanceof Villager))
+                    m.setTarget(p);
+        }
+        if(race.equals("cucaracha_divina")){
+            // +300 reputacion: heroe de la aldea permanente
+            p.addEffect(new MobEffectInstance(MobEffects.HERO_OF_THE_VILLAGE,200,0,false,false,true));
+            for(LivingEntity t:NarutsakaSkill.around(p,16))
+                if(t instanceof Mob m&&m.getTarget()==p&&t instanceof NeutralMob) m.setTarget(null);
+        }
+    }
+
     /** Vista de 54 slots sobre el contenedor de 540. */
     static class PageContainer extends SimpleContainer {
         final SimpleContainer base; final int page;

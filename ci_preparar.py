@@ -22,7 +22,21 @@ COLORS = {
 "tanaka":("0292e0","ffffff","f39c12"),"nuke":("1c1c1c","f1c40f","e74c3c"),
 "ness":("16a085","ecf0f1","f39c12"),"aki":("e67e22","2c3e50","ecf0f1"),
 "james":("8e44ad","f5b7d0","16a085"),"masachika":("6b268e","f5f5f5","e74c3c"),
-"bin":("c1111b","f5f5f5","2c3e50")}
+"bin":("c1111b","f5f5f5","2c3e50"),
+# Vacias (placeholder procedural hasta que Izan pase sprites)
+"gremmi":("8e44ad","1a1a2e","f1c40f"),"hiori":("27ae60","f5f5f5","e67e22"),
+"juhgram":("2c3e50","bdc3c7","c0392b"),"kuni":("16a085","ecf0f1","f39c12"),
+"miki":("e91e63","ffffff","2c3e50"),"murasakibara":("6c3483","f5b7d0","1a1a2e"),
+"natsuki":("f39c12","ffffff","8e44ad"),"roger":("c0392b","2c3e50","ecf0f1"),
+"santiago":("2980b9","ffffff","e74c3c"),"shade":("111111","5d6d7e","8e44ad"),
+"sugaru":("f5b7d0","ffffff","e91e63"),"wolfgang":("7d3c0a","ecf0f1","2c3e50"),
+"zack":("1abc9c","2c3e50","f1c40f"),
+# Notas del espacio
+"ace":("e67e22","f39c12","c0392b"),"ari":("27ae60","1a1a2e","f5f5f5"),
+"drew":("229954","a9dfbf","7d3c0a"),"grate":("5d6d7e","ecf0f1","e74c3c"),
+# Ultimate vacias + Ultimate Kuro
+"izan":("1a1a2e","f1c40f","c0392b"),"kumoko":("ffffff","2c3e50","e91e63"),
+"orochi":("145a32","f1c40f","8e44ad"),"kuro_ultimate":("111111","e74c3c","f1c40f")}
 def png(path, colors):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if isinstance(colors,str): colors=(colors,colors,colors)
@@ -50,7 +64,17 @@ for name,color in COLORS.items():
     png(f"{base}/item/{name}_skill.png", color)
 png(f"{base}/item/skill_disc.png",("2c3e50","bdc3c7","e74c3c"))
 png(f"{base}/item/bone_lance.png",("ecf0f1","bdc3c7","7f8c8d"))
-png(f"{base}/race/kuro.png",("111111","2c3e50","e74c3c"))
+RACES = {
+"kuro":("111111","2c3e50","e74c3c"),"cucaracha":("4e342e","8d6e63","111111"),
+"blattodea":("3e2723","a1887f","c0392b"),"cucaracha_divina":("f1c40f","111111","ffffff"),
+"orochi":("145a32","2c3e50","8e44ad"),"orochi_dragon":("1e8449","f1c40f","c0392b"),
+"orochi_rey_demonio":("6c3483","111111","e74c3c"),
+"orochi_rey_dragon_demoniaco":("145a32","6c3483","f1c40f"),
+"orochi_gran_rey_demonio_draconico":("111111","f1c40f","8e44ad"),
+"arana":("2c3e50","ecf0f1","c0392b"),"ookamigumo":("4a235a","ecf0f1","e91e63"),
+"reina_arana":("880e4f","f5b7d0","f1c40f")}
+for name,color in RACES.items():
+    png(f"{base}/race/{name}.png", color)
 print("Preparado")
 
 for jar in ["libs/manascore.jar","libs/tensura.jar"]:

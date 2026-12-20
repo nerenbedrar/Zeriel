@@ -1,25 +1,48 @@
 # Narutsaka Tensura Skills
 
 Addon Minecraft 1.21.1 NeoForge + Tensura: Reincarnated 2.0.1.5 + ManasCore 4.0.0.2
-(modpack Tensura Neo Otherworld 1.1.3d). API verificada con javap sobre los jars reales:
-Skill(SkillType.UNIQUE), SkillAPI.getSkillRegistry(), RaceAPI.getRaceRegistry(),
-TensuraRace, getMagiculeCost y EnergyHelper.drainEnergy.
+(modpack Tensura Neo Otherworld 1.1.3d). API verificada sobre los jars reales:
+Skill(SkillType.UNIQUE/ULTIMATE), SkillAPI.getSkillRegistry(), RaceAPI.getRaceRegistry(),
+TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
 
 ## Instalar
-1. Jar en la carpeta mods del modpack (cliente y servidor).
-2. Ítems en creativo con nombre exacto de cada skill (Neren, Nishio, Honekushi, Sura,
-   Nikola, Francisco, Tsuki, Uraume, Iraklís, Michael, Math, Kurt, Tanaka, Nuke, Ness,
-   Aki, James, Masachika, Bin): click derecho y aprendes la skill.
-3. Raza Kuro en el selector de raza del mod.
+1. Jar en la carpeta mods del modpack (cliente y servidor), sustituyendo la version anterior.
+2. Pestana de creativo "Narutsaka Tensura": item por skill, click derecho y la aprendes.
+   La Ultimate Kuro no tiene item a proposito (solo evolucionando a Blattodea con
+   Chosen One activado).
+3. Razas base en el selector: Kuro, Orochi y Arana. El resto son evoluciones.
+
+## Contenido 1.3.0
+- 19 Unique originales con efectos.
+- 13 Unique VACIAS (sin efectos todavia): Gremmi, Hiori, Juhgram, Kuni, Miki,
+  Murasakibara, Natsuki, Roger, Santiago, Shade, Sugaru, Wolfgang, Zack.
+- 3 Ultimate VACIAS: Izan, Kumoko, Orochi.
+- Notas del espacio: Ace, Ari, Drew, Grate (Unique con efectos) y Ultimate Kuro.
+- Todas las Unique van al pool de reencarnacion/elegir raza/libro de uniques;
+  las Ultimate no. Adquisicion 5000 magiculas, uso maximo 800 por modo.
+- Kuro -> Cucaracha (50000 EP + 15 Giant Ants a punos) -> Blattodea (200000 EP +
+  matar a Rimuru + ancient city) -> Cucaracha Divina (3M EP, Rey Demonio, nombre,
+  netherite completo, 2 Daemon Essence, matar al Warden).
+- Orochi vacia: se parte en Dragon y Rey Demonio, ambas a Rey Dragon Demoniaco
+  y de ahi a Gran Rey Demonio Draconico. Arana vacia: Ookamigumo -> Reina Arana.
 
 ## Compilar
 JDK 21, jars tensura.jar y manascore.jar en libs/, ./gradlew build. Jar en build/libs/.
+En GitHub Actions (repo nerenbedrar/Zeriel) ci_preparar.py descarga libs y genera
+las texturas procedurales; el jar y el log se publican en la rama jar-compilado.
 
 ## Aproximaciones documentadas
-Neren almacén 540 abre página de 54 (resto guardado); Nikola comandos por chat
-!tp/!summon/!give sin GUI; Math suma por chat !math; Aki FOV con zoom mod;
-Michael drops vanilla equivalentes; Kuro reputación -5 y brazos extra sin visual;
-estado en memoria se pierde al reiniciar servidor.
+Neren almacen 540 abre pagina de 54 (resto guardado); Nikola y Math por chat/comando;
+reputacion de razas (-5/-18/-100/+300) sin contador unico en Tensura: se aproxima con
+neutrales hostiles (Cucaracha/Blattodea) y Heroe de la Aldea permanente (Divina);
+ancient city aproximada por bioma Deep Dark; aceite de Ace es agua colocada que arde
+con fuego/lava (sin fluido propio ni textura de pantano); dano espiritual de
+radioactividad como dano magico; insectos de Ari domesticados por comportamiento
+(no todos son TamableAnimal); crecimiento 1000x de Drew por muestreo + bone meal
+repetido; estado en memoria (cola Drew, insectos, aceite, pacificados) se pierde
+al reiniciar servidor; contadores de evolucion persisten en el jugador y cuentan
+desde esta version.
 
 ## Sin verificar
-Arranque en modpack completo en el PC de Izan.
+Arranque y jugabilidad en el modpack completo en el PC de Izan. Compilar no prueba
+que los efectos funcionen en juego.

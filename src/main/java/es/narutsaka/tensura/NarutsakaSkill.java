@@ -9,12 +9,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import java.util.List;
-/** Unique Skill de Narutsaka. Modos = Sets del usuario (1..n), toggle aparte. */
+/** Skill de Narutsaka (Unique o Ultimate). Modos = Sets del usuario (1..n), toggle aparte. */
 public class NarutsakaSkill extends Skill {
     public final String id; public final int modes; public final boolean toggle;
     public final double[] costs; public final double acquireCost;
+    public final SkillType type;
     public NarutsakaSkill(String id,int modes,boolean toggle,double acquireCost,double... costs){
-        super(SkillType.UNIQUE); this.id=id; this.modes=modes; this.toggle=toggle;
+        this(id,SkillType.UNIQUE,modes,toggle,acquireCost,costs);
+    }
+    public NarutsakaSkill(String id,SkillType type,int modes,boolean toggle,double acquireCost,double... costs){
+        super(type); this.id=id; this.type=type; this.modes=modes; this.toggle=toggle;
         this.acquireCost=acquireCost; this.costs=costs;
     }
     @Override public ResourceLocation getSkillIcon(){
@@ -53,7 +57,12 @@ public class NarutsakaSkill extends Skill {
             case "masachika" -> 600;
             case "nikola" -> 200;
             case "tsuki","kurt" -> 200;
-            default -> 200;
+            case "ace" -> mode==1?200:400;
+            case "ari" -> 600;
+            case "drew" -> mode==1?200:600;
+            case "grate" -> 600;
+            case "kuro_ultimate" -> mode==1?600:200;
+            default -> Skills.EMPTY.contains(id)?0:200;
         };
     }
     /** Duración máxima de toggles/buffs potentes (ticks); 0 = sin límite. */
