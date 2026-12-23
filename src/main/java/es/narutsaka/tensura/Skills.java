@@ -13,14 +13,14 @@ public class Skills {
     /** Unique nuevas SIN efectos todavia: registro, item, textura y descripcion placeholder.
         Izan pondra que hacen en las notas del espacio narutsaka-tensura. */
     public static final String[] EMPTY_UNIQUE={"gremmi","hiori","juhgram","kuni","miki","murasakibara","natsuki",
-        "roger","santiago","shade","sugaru","wolfgang","zack"};
+        "roger","shade","sugaru","wolfgang","zack"};
     /** Unique de las notas del espacio, con efectos. */
     public static final String[] NOTE_UNIQUE={"ace","ari","drew","grate"};
     /** Ultimate nuevas SIN efectos todavia. */
     public static final String[] EMPTY_ULTIMATE={"izan","kumoko","orochi"};
     /** Todas las Unique van al pool de reencarnacion/elegir raza/libro (nota general de Izan).
         Las Ultimate NO van a ese pool. */
-    public static final String[] UNIQUE_IDS=concat(OLD_UNIQUE,EMPTY_UNIQUE,NOTE_UNIQUE);
+    public static final String[] UNIQUE_IDS=concat(OLD_UNIQUE,EMPTY_UNIQUE,NOTE_UNIQUE,new String[]{"santiago"});
     public static final Set<String> EMPTY=new HashSet<>(Arrays.asList(concat(EMPTY_UNIQUE,EMPTY_ULTIMATE)));
     static String[] concat(String[]... parts){
         List<String> out=new ArrayList<>(); for(String[] p:parts) out.addAll(Arrays.asList(p));
@@ -63,6 +63,10 @@ public class Skills {
         reg("ari",1,true,5000,400);
         reg("drew",2,true,5000,300,500);
         reg("grate",1,true,5000,800);
+        // Soul Commander de Santiago (fusion con su addon v0.1.0 + correcciones v0.2):
+        // Possess/Rewrite/Takeover/Suggestion/Purifying Touch/Convert.
+        // Costes de Santiago, no el tope 800 del resto: adquisicion 100000.
+        reg("santiago",6,false,100000,1000,5000,5000,500,10000,0);
         for(String id:EMPTY_ULTIMATE) regUltimate(id,1,false,5000,0);
         // Ultimate Kuro (nota): solo evolucionando a Blattodea con Chosen One activado,
         // sin item en creativo a proposito; se otorga en la evolucion y reemplaza a Chosen One.

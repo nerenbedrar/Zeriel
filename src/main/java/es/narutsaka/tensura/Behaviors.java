@@ -154,6 +154,7 @@ public class Behaviors {
             case "drew" -> { if(on) drewGrow(e); drewEatQueue(e); }
             case "grate" -> { /* proyectiles en Events (ProjectileImpactEvent) */ }
             case "kuro_ultimate" -> { if(on) setAllNullifications(e,true); tickRadioactive(e); tickPacified(e); }
+            case "santiago" -> SoulCommander.tick(e);
             default -> {}
         }
         // marcas Nuke
@@ -458,6 +459,7 @@ public class Behaviors {
                 else { radioactiveUntil.put(e.getUUID(),e.level().getGameTime()+200); // 10s
                     NarutsakaSkill.msg(e,"Kuro: radioactividad 10s, nube de 30 bloques"); }
             }
+            case "santiago" -> effect[0]=SoulCommander.press(e,t,mode);
             default -> NarutsakaSkill.msg(e,s.id+" modo "+mode);
         }
         if(!effect[0]){

@@ -12,7 +12,22 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
    Chosen One activado).
 3. Razas base en el selector: Kuro, Orochi y Arana. El resto son evoluciones.
 
-## Contenido 1.4.1
+## Contenido 1.5.0 (fusion Soul Commander + Narutsaka Tensura)
+- Soul Commander de Santiago integrado como la Unique "santiago" (antes vacia),
+  un solo mod/jar para el mismo modpack. 6 modos: Possess (como Possession del
+  modpack: rango 5, <10% vida, <25% de tu EP, resistencia espiritual endurece;
+  coexistir indetectable, reactivar o /soulcommander detach), Rewrite (Sleep
+  Mode real 60s), Takeover (solo dormido, control + iman de spiritrones),
+  Suggestion pasivo/agresivo, Purifying Touch (10s, cooldown 60s; si el golpe
+  fisico conecta purifica al Majin, absorbes skills y aura; >40000 EP alas/
+  cuernos/halo permanentes cosmeticos) y Convert (unica via aura<->magicules
+  1:1, agachado invierte; nunca automatica poseyendo, correccion v0.2).
+  Costes de Santiago: adquisicion 100000; 1000/5000/5000/500/10000/0.
+- Aproximaciones Soul Commander: camara anclada por teletransporte sobre el
+  huesped, sin intercambio de stats/skills del huesped, Suggestion re-apunta
+  al mas cercano, iman solo drena debiles, Majin purificado sin drops, alas
+  cosmeticas (particulas + marca persistente, sin modelo).
+- Contenido anterior 1.4.1:
 - Notas del espacio 18, 19, 21, 22, 23 y 24: Kuro evoluciona a Cucaracha
   matando 15 aranas o aranas de cueva a punos (antes Giant Ants, seguia sin
   contar; progreso antiguo conservado); Aki metralleta cooldown 1s y
@@ -36,8 +51,8 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
   el requisito ensena progreso; pestaña de creativo sin duplicados por pasada.
 - Contenido anterior 1.3.0:
 - 19 Unique originales con efectos.
-- 13 Unique VACIAS (sin efectos todavia): Gremmi, Hiori, Juhgram, Kuni, Miki,
-  Murasakibara, Natsuki, Roger, Santiago, Shade, Sugaru, Wolfgang, Zack.
+- 12 Unique VACIAS (sin efectos todavia): Gremmi, Hiori, Juhgram, Kuni, Miki,
+  Murasakibara, Natsuki, Roger, Shade, Sugaru, Wolfgang, Zack.
 - 3 Ultimate VACIAS: Izan, Kumoko, Orochi.
 - Notas del espacio: Ace, Ari, Drew, Grate (Unique con efectos) y Ultimate Kuro.
 - Todas las Unique van al pool de reencarnacion/elegir raza/libro de uniques;

@@ -65,6 +65,7 @@ public class NarutsakaSkill extends Skill {
             case "drew" -> mode==1?60:300;
             case "grate" -> 300;
             case "kuro_ultimate" -> mode==1?300:100;
+            case "santiago" -> mode==5?1200:60; // Purifying Touch 60s
             default -> Skills.EMPTY.contains(id)?0:60;
         };
     }
