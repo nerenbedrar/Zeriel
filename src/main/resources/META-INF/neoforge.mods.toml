@@ -3,8 +3,8 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="narutsaka_tensura"
-version="1.4.1"
-displayName="Narutsaka Tensura Skills"
+version="1.5.1"
+displayName="Más Tensura"
 authors="Izan Drago / Zeriel"
 description="36 Unique Skills, 4 Ultimate Skills y razas Kuro/Orochi/Arana de Narutsaka para Tensura: Reincarnated."
 [[dependencies.narutsaka_tensura]]
