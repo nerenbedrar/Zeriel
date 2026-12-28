@@ -68,7 +68,7 @@ public class Skills {
         reg("ari",1,true,5000,400);
         reg("drew",2,true,5000,300,500);
         reg("grate",1,true,5000,800);
-        // Soul Commander de Santiago/Aquarius v0.3.5, unique propia aparte
+        // Soul Commander de Santiago/Aquarius v0.3.6, unique propia aparte
         // (santiago vuelve a Unique vacia). 6 modos Possess/Rewrite/Takeover/
         // Suggestion/Purifying Touch/Convert. Costes de Santiago intactos
         // (adquisicion 100000, modos 1000/5000/5000/500/10000/0) en SoulConfig.

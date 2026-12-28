@@ -68,7 +68,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.5, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.6, implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
  * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
@@ -1100,14 +1100,20 @@ public final class SoulManager {
      * Vanilla-namespace creatures and players are never purifiable.
      */
     public static boolean isMajin(LivingEntity entity) {
-        IExistence ex = existence(entity);
-        if (ex == null) return false;
         var typeId = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
                 .getKey(entity.getType());
-        return SoulLogic.isPurifiable(ex.getAlignment().name(),
-                ex.getOriginalAlignment() != null ? ex.getOriginalAlignment().name() : null,
+        IExistence ex = existence(entity);
+        // Leon Cromwell allowlist (Santiago, 2026-12-28): counts as Majin
+        // regardless of alignment, even if the addon entity carries no
+        // Tensura existence. Players/vanilla still excluded in SoulLogic.
+        return SoulLogic.isPurifiable(
+                ex != null ? ex.getAlignment().name() : null,
+                ex != null && ex.getOriginalAlignment() != null
+                        ? ex.getOriginalAlignment().name() : null,
+                typeId != null ? typeId.toString() : null,
                 typeId != null ? typeId.getNamespace() : "",
-                entity instanceof ServerPlayer, ex.isSpiritualForm());
+                entity instanceof ServerPlayer,
+                ex != null && ex.isSpiritualForm());
     }
 
     private static void purify(ServerPlayer player, LivingEntity majin) {

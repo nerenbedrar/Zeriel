@@ -83,11 +83,43 @@ public final class SoulLogic {
     public static boolean isPurifiable(String alignment, String originalAlignment,
                                        String entityNamespace,
                                        boolean isPlayer, boolean spiritualForm) {
+        return isPurifiable(alignment, originalAlignment, null,
+                entityNamespace, isPlayer, spiritualForm);
+    }
+
+    /**
+     * Explicit Majin allowlist (Santiago, 2026-12-28: "anade a Leon
+     * Cromwell a la lista de majin"). Leon Cromwell ships in the pack as
+     * the Fox Boss addon entity (pack config evidence:
+     * foxboss_leon_cromwell:leon_cromwell_spawn_egg and
+     * foxboss_leon_cromwell-common.toml; he is not in tensura.jar), and
+     * his alignment need not be Majin/Chaos, so these entity ids count
+     * as Majin for Purifying Touch regardless of alignment or spiritual
+     * form. Alternate namespaces are listed defensively in case another
+     * addon registers him. Players and vanilla-namespace creatures are
+     * still never purifiable, and the physical-hit-connects rule (with
+     * blocked vs not-Majin feedback) still applies in SoulManager, as
+     * does the >40,000 body-EP angelic threshold.
+     */
+    private static final java.util.Set<String> PURIFIABLE_ENTITY_IDS = java.util.Set.of(
+            "foxboss_leon_cromwell:leon_cromwell",
+            "foxboss:leon_cromwell",
+            "tensura_neb:leon_cromwell",
+            "tensura:leon_cromwell");
+
+    /** True if this exact entity type is on the Majin allowlist. */
+    public static boolean isAllowlistedMajin(String entityId) {
+        return entityId != null && PURIFIABLE_ENTITY_IDS.contains(entityId);
+    }
+
+    public static boolean isPurifiable(String alignment, String originalAlignment,
+                                       String entityId, String entityNamespace,
+                                       boolean isPlayer, boolean spiritualForm) {
         if (isPlayer) return false;
-        boolean majin = "MAJIN".equals(alignment) || "CHAOS".equals(alignment)
+        if ("minecraft".equals(entityNamespace)) return false;
+        if (isAllowlistedMajin(entityId)) return true;
+        return "MAJIN".equals(alignment) || "CHAOS".equals(alignment)
                 || "MAJIN".equals(originalAlignment) || "CHAOS".equals(originalAlignment);
-        if (!majin) return false;
-        return !"minecraft".equals(entityNamespace);
     }
 
     /**

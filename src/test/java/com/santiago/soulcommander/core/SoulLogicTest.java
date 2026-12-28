@@ -130,6 +130,27 @@ class SoulLogicTest {
         assertFalse(SoulLogic.isPurifiable("HOLY", "HOLY", "tensura_neb", false, false));
         assertFalse(SoulLogic.isPurifiable("HOLY", "MAJIN", "minecraft", false, false));
     }
+    @Test void leonCromwellAllowlistedMajin() {
+        // Santiago, 2026-12-28: Leon Cromwell counts as Majin regardless
+        // of alignment (Fox Boss addon entity in the pack).
+        assertTrue(SoulLogic.isAllowlistedMajin("foxboss_leon_cromwell:leon_cromwell"));
+        assertTrue(SoulLogic.isPurifiable("HOLY", "HOLY",
+                "foxboss_leon_cromwell:leon_cromwell", "foxboss_leon_cromwell", false, false));
+        assertTrue(SoulLogic.isPurifiable(null, null,
+                "foxboss_leon_cromwell:leon_cromwell", "foxboss_leon_cromwell", false, true));
+        assertTrue(SoulLogic.isPurifiable("DEFAULT", null,
+                "tensura_neb:leon_cromwell", "tensura_neb", false, false));
+        // Exclusions preserved: players and vanilla never purifiable,
+        // and non-allowlisted Holy beings still do not count.
+        assertFalse(SoulLogic.isPurifiable("HOLY", "HOLY",
+                "foxboss_leon_cromwell:leon_cromwell", "foxboss_leon_cromwell", true, false));
+        assertFalse(SoulLogic.isPurifiable("MAJIN", "MAJIN",
+                "minecraft:skeleton", "minecraft", false, false));
+        assertFalse(SoulLogic.isPurifiable("HOLY", "HOLY",
+                "tensura:hinata_sakaguchi", "tensura", false, false));
+        assertFalse(SoulLogic.isAllowlistedMajin(null));
+        assertFalse(SoulLogic.isAllowlistedMajin("minecraft:skeleton"));
+    }
 
     @org.junit.jupiter.api.Test
     void rewriteNeverExpels() {
