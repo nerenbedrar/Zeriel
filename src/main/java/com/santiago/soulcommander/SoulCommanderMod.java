@@ -4,8 +4,11 @@ import com.mojang.logging.LogUtils;
 import com.santiago.soulcommander.effect.PurifyingTouchEffect;
 import com.santiago.soulcommander.network.SoulPayloads;
 import com.santiago.soulcommander.server.SoulManager;
+import com.santiago.soulcommander.skill.SoulCommanderSkill;
+import dev.architectury.registry.registries.DeferredRegister;
 import dev.architectury.registry.registries.RegistrySupplier;
 import io.github.manasmods.manascore.skill.api.ManasSkill;
+import io.github.manasmods.manascore.skill.api.SkillAPI;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.effect.MobEffect;
@@ -19,16 +22,17 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import org.slf4j.Logger;
 
-/** Soul Commander (Santiago/Aquarius v0.3.3) integrated into Mas Tensura
- * 1.6.2 as its own unique narutsaka_tensura:soul_commander. Not a separate
- * mod: es.narutsaka.tensura.Skills registers the skill declaratively and
- * NarutsakaTensura calls init() for config/effect/payloads/client/events. */
+/** Soul Commander v0.3.3 de Santiago integrado en Mas Tensura (v1.6.2):
+ *  sin @Mod propio; lo inicializa NarutsakaTensura. Skill id
+ *  narutsaka_tensura:soul_commander; santiago vuelve a Unique vacia. */
 public class SoulCommanderMod {
     public static final String MODID = "narutsaka_tensura";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    /** Set by Skills.init() when registering soul_commander. */
-    public static RegistrySupplier<ManasSkill> SOUL_COMMANDER;
+    public static final DeferredRegister<ManasSkill> SKILLS =
+            DeferredRegister.create(MODID, SkillAPI.getSkillRegistryKey());
+    public static final RegistrySupplier<SoulCommanderSkill> SOUL_COMMANDER =
+            SKILLS.register("soul_commander", SoulCommanderSkill::new);
 
     public static final net.neoforged.neoforge.registries.DeferredRegister<MobEffect> EFFECTS =
             net.neoforged.neoforge.registries.DeferredRegister.create(Registries.MOB_EFFECT, MODID);
@@ -37,6 +41,7 @@ public class SoulCommanderMod {
 
     public static void init(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, SoulConfig.SPEC);
+        SKILLS.register();
         EFFECTS.register(modBus);
         modBus.addListener(SoulCommanderMod::registerPayloads);
         if (FMLEnvironment.dist == Dist.CLIENT) {
@@ -48,7 +53,7 @@ public class SoulCommanderMod {
             }
         }
         SoulManager.registerEvents();
-        LOGGER.info("Soul Commander integrated: unique skill narutsaka_tensura:soul_commander");
+        LOGGER.info("Soul Commander v0.3.3 integrado en Mas Tensura: unique skill narutsaka_tensura:soul_commander");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
