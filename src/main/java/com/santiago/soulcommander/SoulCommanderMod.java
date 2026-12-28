@@ -19,8 +19,8 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import org.slf4j.Logger;
 
-/** Soul Commander (Santiago/Aquarius v0.3.0) integrated into Mas Tensura
- * 1.6.0 as its own unique narutsaka_tensura:soul_commander. Not a separate
+/** Soul Commander (Santiago/Aquarius v0.3.2) integrated into Mas Tensura
+ * 1.6.1 as its own unique narutsaka_tensura:soul_commander. Not a separate
  * mod: es.narutsaka.tensura.Skills registers the skill declaratively and
  * NarutsakaTensura calls init() for config/effect/payloads/client/events. */
 public class SoulCommanderMod {
@@ -52,7 +52,7 @@ public class SoulCommanderMod {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("2");
+        PayloadRegistrar registrar = event.registrar("3");
         registrar.playToClient(SoulPayloads.WingsSync.TYPE, SoulPayloads.WingsSync.CODEC,
                 (payload, context) -> {
                     if (FMLEnvironment.dist == Dist.CLIENT) {
@@ -63,6 +63,20 @@ public class SoulCommanderMod {
                                         .invoke(null, payload);
                             } catch (ReflectiveOperationException e) {
                                 LOGGER.error("Failed to sync angelic form", e);
+                            }
+                        });
+                    }
+                });
+        registrar.playToClient(SoulPayloads.PossessCamera.TYPE, SoulPayloads.PossessCamera.CODEC,
+                (payload, context) -> {
+                    if (FMLEnvironment.dist == Dist.CLIENT) {
+                        context.enqueueWork(() -> {
+                            try {
+                                Class.forName("com.santiago.soulcommander.client.SoulClient")
+                                        .getMethod("onPossessCamera", SoulPayloads.PossessCamera.class)
+                                        .invoke(null, payload);
+                            } catch (ReflectiveOperationException e) {
+                                LOGGER.error("Failed to sync possess camera", e);
                             }
                         });
                     }

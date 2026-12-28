@@ -14,10 +14,10 @@ import io.github.manasmods.tensura.ability.SkillUtils;
 import io.github.manasmods.tensura.ability.skill.Skill;
 import io.github.manasmods.tensura.ability.subclass.ICloning;
 import io.github.manasmods.tensura.damage.TensuraDamageTypes;
+import io.github.manasmods.tensura.effect.debuff.SleepEffect;
 import io.github.manasmods.tensura.entity.human.CloneEntity;
 import io.github.manasmods.tensura.registry.effect.TensuraMobEffects;
 import io.github.manasmods.tensura.registry.skill.ResistanceSkills;
-import io.github.manasmods.tensura.registry.entity.HumanEntityTypes;
 import io.github.manasmods.tensura.storage.Alignment;
 import io.github.manasmods.tensura.storage.TensuraStorages;
 import io.github.manasmods.tensura.storage.ep.IExistence;
@@ -41,7 +41,6 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -64,33 +63,32 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.0, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.2, implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
- * Design closed by Santiago on 2026-12-28 for migration into Mas Tensura:
- * Possess uses Possession-style thresholds 5x more permissive (target below
- * 50% health and below 125% of the wielder's EP; 25%/50% with Spiritual
- * Attack Resistance/Nullification) and ignores the no_possession tag
- * completely. Short range (5), leaving your body behind as a static clone
- * body with a despawn timer (300s default), and in Takeover driving the
- * host body directly inheriting ALL its stats (no caps) and skills,
- * treated as Possession: inherited stats/skills are lost on death/detach,
- * only what Purifying Touch granted is kept. The soul attaches without
- * making the body its own (host AI keeps acting, undetectable even to
- * Great Sage, no Possession event fired), Rewrite into Sleep Mode gates
- * Takeover, Suggestion passive/aggressive, detaching returns the soul to
- * its own body. Holy passive repeats every landed attack in holy only
- * after wings/horns/halo are earned.
- *
- * Aura/magicule conversion is only the Convert mode: never passive, never
- * while possessing or in takeover. Skills work with aura only through
- * magicules converted beforehand.
+ * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
+ * Rewrite never returns the soul to a clone body: the wielder stays inside
+ * the host in Sleep Mode. Possess leaves NO body behind: the wielder's own
+ * form is hidden (invisible, intangible, invulnerable, model and hand not
+ * rendered client-side) and the client camera entity is the host mob, so
+ * the view is the mob's perspective with no free look; detach restores the
+ * wielder's own form where the host is. Possess thresholds by EP band: at
+ * or below 100% of the wielder's EP no health requirement; 100-125% EP
+ * requires below 50% health; Spiritual Attack Resistance/Nullification
+ * hardens proportionally (free to 40% EP, to 50% EP below 25% health).
+ * Suggestion cycles passive -> neutral -> aggressive with a small action
+ * bar text each time; neutral is a real third state (normal AI, no
+ * implanted target clearing or retargeting). Earlier design kept:
+ * no_possession ignored completely, host AI keeps acting undetectable,
+ * Rewrite Sleep Mode gates Takeover, Takeover inherits ALL stats/skills
+ * uncapped and loses them on death/detach except Purifying Touch grants,
+ * holy repeat only after wings/horns/halo, conversion only via Convert.
  *
  * Safety contract: possession/takeover always exit cleanly (detach restores
- * visibility/physics/host AI/stats/copied skills and removes the left body)
- * on mode re-activation, /soulcommander detach, host or body death/despawn,
- * body timer expiry (watchdog), wielder death/respawn, disconnect,
- * dimension change, server stop, and any exception in tick handling.
+ * camera/visibility/physics/host AI/stats/copied skills) on mode
+ * re-activation, /soulcommander detach, host death/despawn, wielder
+ * death/respawn, disconnect, dimension change, server stop, and any
+ * exception in tick handling. No left-behind body exists to strand anyone.
  */
 public final class SoulManager {
     private SoulManager() {}
@@ -98,22 +96,21 @@ public final class SoulManager {
     static final class State {
         SoulLogic.Phase phase = SoulLogic.Phase.NONE;
         UUID hostId;
-        UUID bodyId;
         Vec3 origin;
         ResourceKey<Level> originDim;
         boolean hostWasNoAi;
         boolean hostWasInvulnerable;
         boolean hostWasInvisible;
         boolean rewrittenSleep;
+        long rewrittenSleepUntilTick;
         long purifyingCooldownUntil;
-        long possessStartMillis;
         double convertAmount = -1; // selected Convert amount; -1 = config default
         final List<ManasSkill> copiedSkills = new ArrayList<>();
     }
 
     private static final Map<UUID, State> STATES = new ConcurrentHashMap<>();
-    /** host UUID -> true aggressive toward everything, false passive. */
-    private static final Map<UUID, Boolean> SUGGESTIONS = new ConcurrentHashMap<>();
+    /** Creature UUID -> implanted suggestion; absent = neutral (normal AI). */
+    private static final Map<UUID, SoulLogic.Suggestion> SUGGESTIONS = new ConcurrentHashMap<>();
     private static final ThreadLocal<Boolean> HOLY_GUARD = ThreadLocal.withInitial(() -> false);
     private static long tick = 0;
 
@@ -224,42 +221,10 @@ public final class SoulManager {
         return e instanceof LivingEntity le && le.isAlive() ? le : null;
     }
 
-    private static CloneEntity body(ServerPlayer player) {
-        Entity e = findEntity(player, state(player).bodyId);
-        return e instanceof CloneEntity clone && !e.isRemoved() ? clone : null; // e.isRemoved: metodos de CloneEntity exigirian SmartBrainLib en compilacion
-    }
-
-    /**
-     * Leave your body behind like Possession leaves a body: a static clone
-     * with your profile/equipment where you stood, chunk-loaded, with the
-     * Possession-style despawn timer. It is a real body: it can be hurt.
-     * Returns null if spawning fails; possession then falls back to the
-     * origin point so the player is never stranded.
-     */
-    private static CloneEntity spawnLeftBody(ServerPlayer player) {
-        if (!(player.level() instanceof ServerLevel level)) return null;
-        try {
-            CloneEntity body = HumanEntityTypes.CLONE.get().create(level);
-            if (body == null) return null;
-            body.moveTo(player.getX(), player.getY(), player.getZ(),
-                    player.getYRot(), player.getXRot());
-            body.tame(player);
-            body.setStatic(true);
-            body.setChunkLoader(true);
-            body.setProfile(new ResolvableProfile(player.getGameProfile()));
-            body.copyEquipments(player);
-            int despawnSeconds = SoulConfig.POSSESS_BODY_DESPAWN_SECONDS.get();
-            // Clone life does not tick down on its own without Possession's
-            // clone handling (verified in GameTest); our real-time watchdog
-            // in tickPlayer enforces the despawn timer and discards the body.
-            body.setLife(despawnSeconds < 0 ? Integer.MAX_VALUE : despawnSeconds);
-            if (!level.addFreshEntity(body)) return null;
-            return body;
-        } catch (Throwable t) {
-            SoulCommanderMod.LOGGER.error("Could not spawn left-behind body for {}",
-                    player.getName().getString(), t);
-            return null;
-        }
+    /** Tell the client to use the host as camera entity (or restore own). */
+    private static void syncPossessCamera(ServerPlayer player, LivingEntity host) {
+        PacketDistributor.sendToPlayer(player, new SoulPayloads.PossessCamera(
+                host != null ? host.getId() : -1, host != null));
     }
 
     private static boolean togglePossess(ServerPlayer player) {
@@ -281,9 +246,10 @@ public final class SoulManager {
             msg(player, "tensura_soul_commander.message.no_possession_target");
             return false;
         }
-        // Possession-style thresholds, 5x more permissive (Santiago,
-        // 2026-12-28): below 50% health and 125% of wielder EP, tightened
-        // to 25%/50% by Spiritual Attack Resistance/Nullification.
+        // EP-band thresholds (Santiago real-client test, 2026-12-28):
+        // at/below 100% of wielder EP no health requirement; 100-125% EP
+        // requires below 50% health; spiritual protection hardens both
+        // bands proportionally (below 50% EP free / 50-62.5% EP below 25% health).
         boolean spiritualProtected = hasSpiritualProtection(target);
         IExistence targetEx = existence(target);
         IExistence selfEx = existence(player);
@@ -292,22 +258,25 @@ public final class SoulManager {
         if (!SoulLogic.canPossess(target.getHealth(), target.getMaxHealth(),
                 targetEp, wielderEp, spiritualProtected)) {
             msg(player, "tensura_soul_commander.message.possess_thresholds",
-                    spiritualProtected ? 25 : 50, spiritualProtected ? 50 : 125);
+                    spiritualProtected ? "50" : "100",
+                    spiritualProtected ? "62.5" : "125",
+                    spiritualProtected ? "25" : "50");
             return false;
         }
-        // Soul leaves its body behind and attaches inside the host without
-        // making the body its own: host AI keeps acting, soul undetectable.
+        // No body is left behind (Santiago, 2026-12-28): the soul attaches
+        // inside the host without making the body its own, the wielder's
+        // own form is hidden, and the client camera becomes the host mob.
         s.origin = player.position();
         s.originDim = player.level().dimension();
-        CloneEntity body = spawnLeftBody(player);
-        s.bodyId = body != null ? body.getUUID() : null;
         s.phase = SoulLogic.Phase.POSSESS;
         s.hostId = target.getUUID();
         s.rewrittenSleep = false;
-        s.possessStartMillis = System.currentTimeMillis();
+        s.rewrittenSleepUntilTick = 0;
         player.setInvisible(true);
         player.noPhysics = true;
         player.setInvulnerable(true);
+        player.teleportTo(target.getX(), target.getY(), target.getZ());
+        syncPossessCamera(player, target);
         if (target instanceof Mob mob && mob.getTarget() == player) mob.setTarget(null);
         msg(player, "tensura_soul_commander.message.possessing", target.getDisplayName());
         return true;
@@ -329,17 +298,69 @@ public final class SoulManager {
             msg(player, "tensura_soul_commander.message.only_while_possessing");
             return false;
         }
-        int seconds = SoulConfig.REWRITE_SLEEP_SECONDS.get();
-        IExistence ex = existence(host);
-        if (ex != null) {
-            ex.setSleepModeTime(seconds);
-            ex.markDirty();
-        }
-        host.addEffect(new MobEffectInstance(TensuraMobEffects.SLEEP, seconds * 20, 0, false, true));
+        int ticks = SoulLogic.rewriteSleepTicks(SoulConfig.REWRITE_SLEEP_SECONDS.get());
+        // Real Sleep Mode, not just the effect (Santiago, 2026-12-28:
+        // "takeover doesn't recognize the sleep effect it inflicts as
+        // sleep mode"). sleepModeTime is a tick counter Tensura clears
+        // to -1 when the host's magicules are full, so the tick handler
+        // re-asserts it for the whole Rewrite window.
+        applyRewrittenSleep(host, ticks);
         if (host instanceof Mob mob) mob.setTarget(null);
         s.rewrittenSleep = true;
+        s.rewrittenSleepUntilTick = tick + ticks;
+        // Rewrite must NOT return the soul anywhere (Santiago real-client
+        // test: it returned him to a clone body). Stay possessing: phase,
+        // hidden form, host anchor and mob camera all re-asserted here.
+        s.phase = SoulLogic.Phase.POSSESS;
+        player.setInvisible(true);
+        player.noPhysics = true;
+        player.setInvulnerable(true);
+        player.teleportTo(host.getX(), host.getY(), host.getZ());
+        syncPossessCamera(player, host);
         msg(player, "tensura_soul_commander.message.rewritten");
         return true;
+    }
+
+    /**
+     * Put the host into Tensura's real Sleep Mode for the given ticks:
+     * IExistence.sleepModeTime (ticks) plus the SLEEP effect. Public so
+     * GameTests and the Mas Tensura port exercise the same entry point.
+     */
+    public static void applyRewrittenSleep(LivingEntity host, int ticks) {
+        if (host == null || ticks <= 0) return;
+        IExistence ex = existence(host);
+        if (ex != null) {
+            ex.setSleepModeTime(ticks);
+            ex.markDirty();
+        }
+        if (!host.hasEffect(TensuraMobEffects.SLEEP)) {
+            host.addEffect(new MobEffectInstance(
+                    TensuraMobEffects.SLEEP, ticks, 0, false, true));
+        }
+    }
+
+    /** Host is in real Sleep Mode / forced sleep by Tensura's own checks. */
+    public static boolean hostInSleepMode(LivingEntity host) {
+        if (host == null) return false;
+        try {
+            if (SleepEffect.isForcedSleeping(host)) return true;
+        } catch (Throwable ignored) {}
+        IExistence ex = existence(host);
+        return host.hasEffect(TensuraMobEffects.SLEEP)
+                || (ex != null && ex.getSleepModeTime() > 0);
+    }
+
+    /** Consume the rewritten sleep once Takeover starts driving the body. */
+    private static void clearRewrittenSleep(LivingEntity host, State s) {
+        s.rewrittenSleep = false;
+        s.rewrittenSleepUntilTick = 0;
+        if (host == null) return;
+        host.removeEffect(TensuraMobEffects.SLEEP);
+        IExistence ex = existence(host);
+        if (ex != null) {
+            ex.setSleepModeTime(-1); // Tensura's "not in Sleep Mode" sentinel
+            ex.markDirty();
+        }
     }
 
     private static boolean toggleTakeover(ServerPlayer player) {
@@ -354,18 +375,25 @@ public final class SoulManager {
             player.setInvisible(true);
             player.noPhysics = true;
             player.setInvulnerable(true);
+            syncPossessCamera(player, host);
             msg(player, "tensura_soul_commander.message.takeover_end");
             return true;
         }
         LivingEntity host = host(player);
-        boolean sleeping = s.rewrittenSleep && host != null
-                && (host.hasEffect(TensuraMobEffects.SLEEP)
-                || (existence(host) != null && existence(host).getSleepModeTime() > 0));
-        if (!SoulLogic.canTakeover(s.phase, sleeping)) {
+        // Re-assert real Sleep Mode first: Tensura may have cleared
+        // sleepModeTime (full magicules) or damage may have stripped the
+        // amplifier-0 SLEEP effect since Rewrite / the last tick.
+        long remaining = SoulLogic.rewrittenSleepRemaining(tick, s.rewrittenSleepUntilTick);
+        if (s.rewrittenSleep && host != null && remaining > 0) {
+            applyRewrittenSleep(host, (int) Math.min(remaining, Integer.MAX_VALUE));
+        }
+        if (!SoulLogic.canTakeoverAfterRewrite(s.phase, s.rewrittenSleep,
+                tick, s.rewrittenSleepUntilTick, hostInSleepMode(host))) {
             msg(player, "tensura_soul_commander.message.takeover_needs_sleep");
             return false;
         }
         s.phase = SoulLogic.Phase.TAKEOVER;
+        clearRewrittenSleep(host, s); // gate consumed; Rewrite again to re-enter
         s.hostWasNoAi = host instanceof Mob mob && mob.isNoAi();
         s.hostWasInvulnerable = host.isInvulnerable();
         s.hostWasInvisible = host.isInvisible();
@@ -383,6 +411,7 @@ public final class SoulManager {
         player.noPhysics = false;
         player.setInvulnerable(false);
         player.teleportTo(host.getX(), host.getY(), host.getZ());
+        syncPossessCamera(player, null); // driving the body: own camera again
         applyTakeoverStats(player, host);
         copyIntrinsicSkills(player, host, s);
         msg(player, "tensura_soul_commander.message.takeover");
@@ -512,6 +541,12 @@ public final class SoulManager {
         s.copiedSkills.clear();
     }
 
+    /**
+     * Suggestion cycle passive -> neutral -> aggressive (Santiago,
+     * 2026-12-28): neutral is a real third state, normal AI with no
+     * implanted clearing/retargeting. A small action-bar text names the
+     * new state every activation.
+     */
     private static boolean suggestion(ServerPlayer player) {
         LivingEntity target = host(player);
         if (target == null) target = targetedMob(player, SoulConfig.POSSESS_RANGE.get());
@@ -519,12 +554,18 @@ public final class SoulManager {
             msg(player, "tensura_soul_commander.message.no_target");
             return false;
         }
-        boolean aggressive = !SUGGESTIONS.getOrDefault(target.getUUID(), false);
-        SUGGESTIONS.put(target.getUUID(), aggressive);
-        if (!aggressive && target instanceof Mob mob) mob.setTarget(null);
-        msg(player, aggressive
-                ? "tensura_soul_commander.message.suggestion_aggressive"
-                : "tensura_soul_commander.message.suggestion_passive");
+        SoulLogic.Suggestion next = SoulLogic.nextSuggestion(SUGGESTIONS.get(target.getUUID()));
+        if (next == SoulLogic.Suggestion.NEUTRAL) {
+            SUGGESTIONS.remove(target.getUUID());
+        } else {
+            SUGGESTIONS.put(target.getUUID(), next);
+        }
+        if (next == SoulLogic.Suggestion.PASSIVE && target instanceof Mob mob) mob.setTarget(null);
+        msg(player, switch (next) {
+            case PASSIVE -> "tensura_soul_commander.message.suggestion_passive";
+            case NEUTRAL -> "tensura_soul_commander.message.suggestion_neutral";
+            case AGGRESSIVE -> "tensura_soul_commander.message.suggestion_aggressive";
+        });
         return true;
     }
 
@@ -602,8 +643,6 @@ public final class SoulManager {
         State s = state(player);
         if (s.phase == SoulLogic.Phase.NONE) return;
         LivingEntity host = host(player);
-        CloneEntity body = body(player);
-        Vec3 bodyPos = body != null ? body.position() : null;
         if (s.phase == SoulLogic.Phase.TAKEOVER) {
             removeTakeoverStats(player);
             removeCopiedSkills(player, s);
@@ -611,21 +650,19 @@ public final class SoulManager {
         restoreHostControl(host, s);
         s.phase = SoulLogic.Phase.NONE;
         s.hostId = null;
-        s.bodyId = null;
         s.rewrittenSleep = false;
+        s.rewrittenSleepUntilTick = 0;
+        syncPossessCamera(player, null);
         player.setInvisible(false);
         player.noPhysics = false;
         player.setInvulnerable(false);
-        if (body != null) body.discard();
-        if (returnToOrigin && bodyPos != null
-                && player.level().dimension().equals(s.originDim)) {
-            // Soul returns to the body it left behind.
-            player.teleportTo(bodyPos.x, bodyPos.y, bodyPos.z);
+        // No clone body to return to: the wielder's own form reappears
+        // where the host is (origin only as fallback if the host is gone).
+        if (host != null && host.level() == player.level()) {
+            player.teleportTo(host.getX(), host.getY(), host.getZ());
         } else if (returnToOrigin && s.origin != null
                 && player.level().dimension().equals(s.originDim)) {
             player.teleportTo(s.origin.x, s.origin.y, s.origin.z);
-        } else if (host != null) {
-            player.teleportTo(host.getX(), host.getY(), host.getZ());
         }
         s.origin = null;
         msg(player, "tensura_soul_commander.message.detached");
@@ -638,13 +675,9 @@ public final class SoulManager {
             State s = state(player);
             try { removeTakeoverStats(player); } catch (Throwable ignored) {}
             try { removeCopiedSkills(player, s); } catch (Throwable ignored) {}
-            try {
-                CloneEntity body = body(player);
-                if (body != null) body.discard();
-            } catch (Throwable ignored) {}
+            try { syncPossessCamera(player, null); } catch (Throwable ignored) {}
             s.phase = SoulLogic.Phase.NONE;
             s.hostId = null;
-            s.bodyId = null;
             player.setInvisible(false);
             player.noPhysics = false;
             player.setInvulnerable(false);
@@ -677,24 +710,26 @@ public final class SoulManager {
                 forceDetach(player, true);
                 return;
             }
-            // Watchdog: left-behind body gone (killed/despawned) or its
-            // Possession-style timer expired -> soul returns to its body.
-            if (s.bodyId != null && body(player) == null) {
-                msg(player, "tensura_soul_commander.message.body_lost");
-                forceDetach(player, true);
-                return;
-            }
-            int despawnSeconds = SoulConfig.POSSESS_BODY_DESPAWN_SECONDS.get();
-            if (despawnSeconds >= 0 && System.currentTimeMillis() - s.possessStartMillis
-                    > despawnSeconds * 1000L) {
-                msg(player, "tensura_soul_commander.message.body_expired");
-                forceDetach(player, true);
-                return;
-            }
             if (s.phase == SoulLogic.Phase.POSSESS) {
+                // Keep Rewrite's real Sleep Mode alive for its window:
+                // Tensura clears sleepModeTime at full magicules and
+                // damage strips the SLEEP effect, either of which made
+                // Takeover refuse a host Rewrite had put to sleep.
+                if (s.rewrittenSleep) {
+                    long remaining = SoulLogic.rewrittenSleepRemaining(
+                            tick, s.rewrittenSleepUntilTick);
+                    if (remaining <= 0) {
+                        s.rewrittenSleep = false;
+                        s.rewrittenSleepUntilTick = 0;
+                    } else if (!hostInSleepMode(host)) {
+                        applyRewrittenSleep(host,
+                                (int) Math.min(remaining, Integer.MAX_VALUE));
+                    }
+                }
                 // Soul anchored inside host; camera follows host. Host AI acts.
                 player.teleportTo(host.getX(), host.getY(), host.getZ());
                 player.setYRot(host.getYRot());
+                player.setYHeadRot(host.getYHeadRot());
                 player.setXRot(host.getXRot());
                 player.setDeltaMovement(Vec3.ZERO);
                 player.fallDistance = 0;
@@ -724,7 +759,7 @@ public final class SoulManager {
         List<LivingEntity> nearby = new ArrayList<>(player.level().getEntitiesOfClass(
                 LivingEntity.class, player.getBoundingBox().inflate(radius),
                 e -> e != player && e.isAlive() && !(e instanceof ServerPlayer)
-                        && !e.getUUID().equals(s.hostId) && !e.getUUID().equals(s.bodyId)));
+                        && !e.getUUID().equals(s.hostId)));
         nearby.sort(Comparator.comparingDouble(player::distanceToSqr));
         int stripped = 0;
         double gained = 0;
@@ -752,9 +787,10 @@ public final class SoulManager {
             for (ServerLevel level : event.getServer().getAllLevels()) {
                 Entity e = level.getEntity(entry.getKey());
                 if (e instanceof Mob mob && mob.isAlive()) {
-                    if (!entry.getValue()) {
+                    if (entry.getValue() == SoulLogic.Suggestion.PASSIVE) {
                         mob.setTarget(null);
-                    } else if (mob.getTarget() == null || !mob.getTarget().isAlive()) {
+                    } else if (entry.getValue() == SoulLogic.Suggestion.AGGRESSIVE
+                            && (mob.getTarget() == null || !mob.getTarget().isAlive())) {
                         LivingEntity nearest = null;
                         double best = Double.MAX_VALUE;
                         for (LivingEntity candidate : mob.level().getEntitiesOfClass(
@@ -815,13 +851,26 @@ public final class SoulManager {
                 || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO);
     }
 
+    /**
+     * Purifying Touch target (Santiago, 2026-12-28): Chaos alignment also
+     * counts as Majin. Root cause of the skeleton bug: Tensura assigns
+     * Alignment.MAJIN (and originalAlignment MAJIN) to vanilla hostile/
+     * undead mobs, verified in GameTest for minecraft:skeleton, so
+     * alignment alone purifies vanilla mobs and grants their resistances.
+     * Vanilla-namespace creatures and players are never purifiable.
+     */
     public static boolean isMajin(LivingEntity entity) {
         IExistence ex = existence(entity);
-        if (ex == null || ex.isSpiritualForm()) return false;
-        return ex.getAlignment() == Alignment.MAJIN;
+        if (ex == null) return false;
+        var typeId = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                .getKey(entity.getType());
+        return SoulLogic.isPurifiable(ex.getAlignment().name(),
+                typeId != null ? typeId.getNamespace() : "",
+                entity instanceof ServerPlayer, ex.isSpiritualForm());
     }
 
     private static void purify(ServerPlayer player, LivingEntity majin) {
+        if (!isMajin(majin)) return; // never purify/grant from non-Majin/Chaos
         IExistence majinEx = existence(majin);
         double ep = majinEx != null ? majinEx.getEP() : 0;
         // Grant all skills the Majin had.
@@ -939,7 +988,7 @@ public final class SoulManager {
                     State s = state(p);
                     IExistence ex = existence(p);
                     ctx.getSource().sendSuccess(() -> Component.literal(
-                            "phase=" + s.phase + " host=" + s.hostId + " body=" + s.bodyId
+                            "phase=" + s.phase + " host=" + s.hostId
                                     + " copiedSkills=" + s.copiedSkills.size() + " convertAmount=" + (long) selectedConvertAmount(s)
                                     + " angelic=" + isAngelic(p)
                                     + (ex != null ? " EP=" + (long) ex.getEP() + " aura=" + (long) ex.getAura()

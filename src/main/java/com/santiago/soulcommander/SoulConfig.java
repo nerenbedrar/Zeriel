@@ -20,7 +20,6 @@ public final class SoulConfig {
     public static final ModConfigSpec.DoubleValue MAGNET_DRAIN_PER_SECOND;
     public static final ModConfigSpec.IntValue MAGNET_MAX_ENTITIES;
     public static final ModConfigSpec.DoubleValue POSSESS_RANGE;
-    public static final ModConfigSpec.IntValue POSSESS_BODY_DESPAWN_SECONDS;
     public static final ModConfigSpec.BooleanValue TAKEOVER_COPY_SKILLS;
     public static final ModConfigSpec.DoubleValue AURA_TO_MAGICULE_RATE;
 
@@ -51,8 +50,6 @@ public final class SoulConfig {
         MAGNET_MAX_ENTITIES = b.defineInRange("magnetMaxEntities", 16, 1, 128);
         POSSESS_RANGE = b.comment("Possess targeting range in blocks (Tensura intrinsic Possession: 5)")
                 .defineInRange("possessRange", 5.0, 1.0, 64.0);
-        POSSESS_BODY_DESPAWN_SECONDS = b.comment("Seconds your left-behind body lasts while your soul possesses a host, like Possession bodies (300). When it expires your soul returns. -1 = body never expires")
-                .defineInRange("possessBodyDespawnSeconds", 300, -1, 86400);
         TAKEOVER_COPY_SKILLS = b.comment("In takeover, inherit all the host body's skills temporarily, treated as Possession (Santiago 2026-12-28): lost on death/detach, only skills obtained through Purifying Touch are kept. Soul Commander itself and Possession/Possession Magic are never copied (no nested possession)")
                 .define("takeoverCopySkills", true);
         AURA_TO_MAGICULE_RATE = b.comment("Magicules gained per 1 aura spent in the Convert mode")

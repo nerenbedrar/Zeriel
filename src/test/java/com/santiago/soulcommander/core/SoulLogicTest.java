@@ -12,16 +12,30 @@ class SoulLogicTest {
         assertEquals(20000.0, SoulLogic.auraGainFromPurification(40000, 0.5));
         assertEquals(0.0, SoulLogic.auraGainFromPurification(0, 0.5));
     }
-    @Test void possessThresholds5x() {
-        // Below 50% health and below 125% of wielder EP: allowed, even stronger EP.
-        assertTrue(SoulLogic.canPossess(49, 100, 124000, 100000, false));
-        assertFalse(SoulLogic.canPossess(50, 100, 1000, 100000, false));
-        assertFalse(SoulLogic.canPossess(10, 100, 125000, 100000, false));
-        // Spiritual resistance/nullification tightens to 25% / 50%.
-        assertTrue(SoulLogic.canPossess(24, 100, 49000, 100000, true));
-        assertFalse(SoulLogic.canPossess(25, 100, 1000, 100000, true));
-        assertFalse(SoulLogic.canPossess(10, 100, 50000, 100000, true));
+    @Test void possessThresholdsByEpBand() {
+        // Below wielder EP: no health requirement (full health is fine).
+        assertTrue(SoulLogic.canPossess(100, 100, 99999, 100000, false));
+        assertTrue(SoulLogic.canPossess(100, 100, 50000, 100000, false));
+        // 100-125% EP: the below-50% health rule applies only here.
+        assertTrue(SoulLogic.canPossess(49, 100, 125000, 100000, false));
+        assertFalse(SoulLogic.canPossess(50, 100, 125000, 100000, false));
+        assertFalse(SoulLogic.canPossess(10, 100, 125001, 100000, false));
+        // Spiritual protection hardens proportionally (confirmed):
+        // free below 50% EP, 50-62.5% EP only below 25% health.
+        assertTrue(SoulLogic.canPossess(100, 100, 49999, 100000, true));
+        assertTrue(SoulLogic.canPossess(24, 100, 62500, 100000, true));
+        assertFalse(SoulLogic.canPossess(25, 100, 62500, 100000, true));
+        assertFalse(SoulLogic.canPossess(10, 100, 62501, 100000, true));
         assertFalse(SoulLogic.canPossess(10, 100, 1000, 0, false));
+    }
+    @Test void suggestionCyclePassiveNeutralAggressive() {
+        assertEquals(SoulLogic.Suggestion.PASSIVE, SoulLogic.nextSuggestion(null));
+        assertEquals(SoulLogic.Suggestion.NEUTRAL,
+                SoulLogic.nextSuggestion(SoulLogic.Suggestion.PASSIVE));
+        assertEquals(SoulLogic.Suggestion.AGGRESSIVE,
+                SoulLogic.nextSuggestion(SoulLogic.Suggestion.NEUTRAL));
+        assertEquals(SoulLogic.Suggestion.PASSIVE,
+                SoulLogic.nextSuggestion(SoulLogic.Suggestion.AGGRESSIVE));
     }
     @Test void holyRepeatOnlyAfterAngelic() {
         assertEquals(10.0, SoulLogic.holyRepeatDamage(10, true, false, false));
@@ -52,6 +66,27 @@ class SoulLogicTest {
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, false));
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
     }
+    @Test void rewriteSleepModeTicksAndGate() {
+        // sleepModeTime is ticks, not seconds (Santiago, 2026-12-28).
+        assertEquals(1200, SoulLogic.rewriteSleepTicks(60));
+        assertEquals(0, SoulLogic.rewriteSleepTicks(0));
+        assertEquals(0, SoulLogic.rewriteSleepTicks(-5));
+        assertEquals(100, SoulLogic.rewrittenSleepRemaining(50, 150));
+        assertEquals(0, SoulLogic.rewrittenSleepRemaining(150, 150));
+        // Gate: Rewrite used + window open + host really sleeping.
+        assertTrue(SoulLogic.canTakeoverAfterRewrite(
+                SoulLogic.Phase.POSSESS, true, 50, 150, true));
+        assertFalse(SoulLogic.canTakeoverAfterRewrite(
+                SoulLogic.Phase.POSSESS, false, 50, 150, true)); // natural sleep
+        assertFalse(SoulLogic.canTakeoverAfterRewrite(
+                SoulLogic.Phase.POSSESS, true, 150, 150, true)); // expired
+        assertFalse(SoulLogic.canTakeoverAfterRewrite(
+                SoulLogic.Phase.POSSESS, true, 50, 150, false)); // not sleeping
+        assertFalse(SoulLogic.canTakeoverAfterRewrite(
+                SoulLogic.Phase.NONE, true, 50, 150, true));
+        assertFalse(SoulLogic.canTakeoverAfterRewrite(
+                SoulLogic.Phase.TAKEOVER, true, 50, 150, true));
+    }
     @Test void convertOnlyOutsidePossession() {
         assertTrue(SoulLogic.canConvert(SoulLogic.Phase.NONE));
         assertFalse(SoulLogic.canConvert(SoulLogic.Phase.POSSESS));
@@ -72,5 +107,16 @@ class SoulLogicTest {
         assertEquals(1, SoulLogic.cycleMode(0, 6, false));
         assertEquals(0, SoulLogic.cycleMode(5, 6, false));
         assertEquals(5, SoulLogic.cycleMode(0, 6, true));
+    }
+    @Test void purifiableMajinChaosNotVanillaSkeleton() {
+        // Regression: Tensura gives minecraft:skeleton Alignment.MAJIN.
+        assertFalse(SoulLogic.isPurifiable("MAJIN", "minecraft", false, false));
+        assertFalse(SoulLogic.isPurifiable("CHAOS", "minecraft", false, false));
+        assertTrue(SoulLogic.isPurifiable("MAJIN", "tensura", false, false));
+        assertTrue(SoulLogic.isPurifiable("CHAOS", "tensura", false, false));
+        assertFalse(SoulLogic.isPurifiable("HOLY", "tensura", false, false));
+        assertFalse(SoulLogic.isPurifiable("DEFAULT", "tensura", false, false));
+        assertFalse(SoulLogic.isPurifiable("MAJIN", "tensura", true, false));
+        assertFalse(SoulLogic.isPurifiable("MAJIN", "tensura", false, true));
     }
 }

@@ -45,4 +45,24 @@ public final class SoulPayloads {
             return TYPE;
         }
     }
+
+    /**
+     * Server -> client: while possessing (coexistence, not takeover), the
+     * client camera entity is the host mob, so the wielder sees from the
+     * mob's perspective and cannot look around freely; the player model is
+     * hidden. hostEntityId -1 / active false restores the player camera
+     * (detach, takeover, death, disconnect). Santiago, 2026-12-28.
+     */
+    public record PossessCamera(int hostEntityId, boolean active) implements CustomPacketPayload {
+        public static final Type<PossessCamera> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(SoulCommanderMod.MODID, "possess_camera"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PossessCamera> CODEC =
+                StreamCodec.composite(ByteBufCodecs.VAR_INT, PossessCamera::hostEntityId,
+                        ByteBufCodecs.BOOL, PossessCamera::active, PossessCamera::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
 }

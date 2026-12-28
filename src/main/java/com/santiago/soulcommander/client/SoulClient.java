@@ -22,7 +22,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -39,12 +43,17 @@ public final class SoulClient {
     private SoulClient() {}
 
     private static final Set<UUID> ANGELIC = ConcurrentHashMap.newKeySet();
+    /** Host entity id while possessing (coexistence); -1 = own camera. */
+    private static volatile int possessHostId = -1;
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(
             SoulCommanderMod.MODID, "textures/entity/angelic_form.png");
 
     public static void register(IEventBus modBus) {
         modBus.addListener(SoulClient::onAddLayers);
         NeoForge.EVENT_BUS.addListener(SoulClient::onMouseScroll);
+        NeoForge.EVENT_BUS.addListener(SoulClient::onClientTick);
+        NeoForge.EVENT_BUS.addListener(SoulClient::onRenderPlayer);
+        NeoForge.EVENT_BUS.addListener(SoulClient::onRenderHand);
     }
 
     /**
@@ -72,6 +81,52 @@ public final class SoulClient {
         event.setCanceled(true);
         int steps = delta > 0 ? 1 : -1;
         PacketDistributor.sendToServer(new SoulPayloads.ConvertAmount(steps));
+    }
+
+    /**
+     * Possess camera (Santiago real-client test, 2026-12-28): while
+     * possessing, the camera entity is the host mob, so the view is the
+     * mob's own perspective and mouse look cannot swing it around freely
+     * (vanilla mouse rotates the player, not the camera entity; we also
+     * re-lock the player rotation to the host every client tick). The
+     * player model and first-person hand are not rendered. Limit: this is
+     * vanilla camera-entity behaviour, so third-person (F5) still orbits
+     * the host body and the host model itself is what you see there; the
+     * exact eye height is the host's. Takeover/detach restores own camera.
+     */
+    public static void onPossessCamera(SoulPayloads.PossessCamera payload) {
+        possessHostId = payload.active() ? payload.hostEntityId() : -1;
+        if (possessHostId < 0) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null && mc.getCameraEntity() != mc.player) {
+                mc.setCameraEntity(mc.player);
+            }
+        }
+    }
+
+    private static void onClientTick(ClientTickEvent.Post event) {
+        if (possessHostId < 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        Entity host = mc.level.getEntity(possessHostId);
+        if (host == null || !host.isAlive()) return;
+        if (mc.getCameraEntity() != host) mc.setCameraEntity(host);
+        // No free look: keep the wielder's rotation glued to the host's.
+        mc.player.setYRot(host.getYRot());
+        mc.player.setYHeadRot(host.getYHeadRot());
+        mc.player.setXRot(host.getXRot());
+        mc.player.setInvisible(true);
+    }
+
+    private static void onRenderPlayer(RenderPlayerEvent.Pre event) {
+        if (possessHostId >= 0
+                && event.getEntity() == Minecraft.getInstance().player) {
+            event.setCanceled(true); // player model hidden while possessing
+        }
+    }
+
+    private static void onRenderHand(RenderHandEvent event) {
+        if (possessHostId >= 0) event.setCanceled(true);
     }
 
     public static void onWingsSync(SoulPayloads.WingsSync payload) {

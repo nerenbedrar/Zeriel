@@ -102,12 +102,9 @@ public class SoulCommanderSkill extends Skill {
         return true;
     }
 
-    /**
-     * Common Mas Tensura cost gate (same as Behaviors.press): charge the
-     * mode's magicule cost BEFORE the effect, refund it if the mode had no
-     * effect (1s cooldown shown). Purifying Touch success shows its 60s
-     * cooldown (setCoolDown takes SECONDS, not ticks). Convert costs 0.
-     */
+    /** Common Mas Tensura cost gate: charge before effect, refund if no
+     * effect (1s cooldown shown). Purifying success shows 60s cooldown
+     * (setCoolDown takes SECONDS). Convert costs 0. */
     @Override
     public void onPressed(ManasSkillInstance instance, LivingEntity entity, int keyNumber, int mode) {
         if (!(entity instanceof ServerPlayer player)) return;
@@ -124,7 +121,7 @@ public class SoulCommanderSkill extends Skill {
         boolean effect = SoulManager.onSkillPressed(player, mode);
         if (!effect) {
             if (cost > 0) EnergyHelper.gainMagicule(entity, cost, EnergyHelper.GainType.NONE);
-            instance.setCoolDown(1, mode); // 1 second
+            instance.setCoolDown(1, mode);
             return;
         }
         if (mode == MODE_PURIFYING_TOUCH) {
