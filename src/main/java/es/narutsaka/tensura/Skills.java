@@ -13,7 +13,7 @@ public class Skills {
     /** Unique nuevas SIN efectos todavia: registro, item, textura y descripcion placeholder.
         Izan pondra que hacen en las notas del espacio narutsaka-tensura. */
     public static final String[] EMPTY_UNIQUE={"gremmi","hiori","juhgram","kuni","miki","murasakibara","natsuki",
-        "roger","shade","sugaru","wolfgang","zack","santiago"}; // santiago: Unique vacia (Soul Commander va aparte)
+        "roger","shade","sugaru","wolfgang","zack","santiago"};
     /** Unique de las notas del espacio, con efectos. */
     public static final String[] NOTE_UNIQUE={"ace","ari","drew","grate"};
     /** Ultimate nuevas SIN efectos todavia. */
@@ -31,11 +31,6 @@ public class Skills {
     }
     static RegistrySupplier<ManasSkill> regUltimate(String id,int modes,boolean toggle,double acq,double... costs){
         return reg(id,Skill.SkillType.ULTIMATE,modes,toggle,acq,costs);
-    }
-    /** Registro declarativo con clase propia (Soul Commander de Santiago). */
-    static RegistrySupplier<ManasSkill> regCustom(String id,Supplier<ManasSkill> s){
-        var r=SkillAPI.getSkillRegistry().register(ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,id),s);
-        ALL.put(id,r); return r;
     }
     static RegistrySupplier<ManasSkill> reg(String id,Skill.SkillType type,int modes,boolean toggle,double acq,double... costs){
         Supplier<ManasSkill> s=()->new NarutsakaSkill(id,type,modes,toggle,acq,costs);
@@ -68,15 +63,18 @@ public class Skills {
         reg("ari",1,true,5000,400);
         reg("drew",2,true,5000,300,500);
         reg("grate",1,true,5000,800);
-        // Soul Commander de Santiago/Aquarius v0.3.0, unique propia aparte
-        // (santiago vuelve a Unique vacia). 6 modos Possess/Rewrite/Takeover/
-        // Suggestion/Purifying Touch/Convert. Costes de Santiago intactos
-        // (adquisicion 100000, modos 1000/5000/5000/500/10000/0) en SoulConfig.
-        com.santiago.soulcommander.SoulCommanderMod.SOUL_COMMANDER =
-            regCustom("soul_commander",com.santiago.soulcommander.skill.SoulCommanderSkill::new);
+        // Soul Commander v0.3.0 de Santiago: Unique propia id soul_commander,
+        // registrada por com.santiago.soulcommander.SoulCommanderMod (costes suyos:
+        // adquisicion 100000, modos 1000/5000/5000/500/10000/0). Santiago vuelve
+        // a Unique vacia (EMPTY_UNIQUE), sin efectos.
         for(String id:EMPTY_ULTIMATE) regUltimate(id,1,false,5000,0);
         // Ultimate Kuro (nota): solo evolucionando a Blattodea con Chosen One activado,
         // sin item en creativo a proposito; se otorga en la evolucion y reemplaza a Chosen One.
         regUltimate("kuro_ultimate",2,true,5000,400,800);
+        // Ultimate secreta Zeriel (Izan, 2026-12-28): sin item, fuera de pools
+        // y de la pestana creativa; solo se desbloquea con la ofrenda en cactus
+        // + matar un mob (Events). Sin coste de magiculas. Toggle = creativo
+        // completo; Set1 = rayo insta-kill + destruye 50x50 (cooldown 33s).
+        regUltimate("zeriel",1,true,0,0);
     }
 }

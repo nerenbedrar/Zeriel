@@ -5,6 +5,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -42,10 +44,60 @@ public class Events {
             ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,id))
             .map(i->i.isToggled()).orElse(false);
     }
+    // Ultimate secreta Zeriel: 64 bloques de cada uno destruidos en un cactus.
+    static final java.util.Map<String,String> ZERIEL_OFFERING=new java.util.LinkedHashMap<>();
+    static {
+        ZERIEL_OFFERING.put("redstone_block","redstone");
+        ZERIEL_OFFERING.put("amethyst_block","amatista");
+        ZERIEL_OFFERING.put("lapis_block","lapislazuli");
+        ZERIEL_OFFERING.put("diamond_block","diamante");
+        ZERIEL_OFFERING.put("gold_block","oro");
+        ZERIEL_OFFERING.put("netherite_block","netherita");
+        ZERIEL_OFFERING.put("iron_block","hierro");
+        ZERIEL_OFFERING.put("emerald_block","esmeralda");
+        ZERIEL_OFFERING.put("coal_block","carbon");
+        ZERIEL_OFFERING.put("copper_block","cobre");
+        ZERIEL_OFFERING.put("oxidized_copper","cobre totalmente oxidado");
+    }
+    /** Cuenta bloques de la ofrenda que tocan un cactus (vanilla los destruye
+        acto seguido: el item solo aguanta unos ticks dentro del cactus, no hay
+        evento de dano a items). Cada entidad-item cuenta una sola vez. */
+    static void zerielCactusScan(Player scanner){
+        if(has(scanner,"zeriel")) return;
+        if(scanner.getPersistentData().getInt("zeriel_offer_complete")==1) return;
+        var box=scanner.getBoundingBox().inflate(24);
+        for(ItemEntity item:scanner.level().getEntitiesOfClass(ItemEntity.class,box)){
+            if(item.getPersistentData().getBoolean("zeriel_counted")) continue;
+            var id=BuiltInRegistries.ITEM.getKey(item.getItem().getItem());
+            if(id==null||!id.getNamespace().equals("minecraft")) continue;
+            String label=ZERIEL_OFFERING.get(id.getPath());
+            if(label==null) continue;
+            if(!scanner.level().getBlockState(item.blockPosition()).is(Blocks.CACTUS)) continue;
+            item.getPersistentData().putBoolean("zeriel_counted",true);
+            // Credito a quien tiro el item si esta en el nivel; si no, a quien escanea.
+            Player owner=scanner;
+            if(item.getOwner()!=null&&scanner.level() instanceof net.minecraft.server.level.ServerLevel sl
+                    &&sl.getEntity(item.getOwner()) instanceof Player op) owner=op;
+            if(has(owner,"zeriel")||owner.getPersistentData().getInt("zeriel_offer_complete")==1) continue;
+            String key="zeriel_offer_"+id.getPath();
+            int before=owner.getPersistentData().getInt(key);
+            int now=Math.min(64,before+item.getItem().getCount());
+            if(now==before) continue;
+            owner.getPersistentData().putInt(key,now);
+            boolean complete=true;
+            for(String k:ZERIEL_OFFERING.keySet())
+                if(owner.getPersistentData().getInt("zeriel_offer_"+k)<64){ complete=false; break; }
+            if(complete){
+                owner.getPersistentData().putInt("zeriel_offer_complete",1);
+                NarutsakaSkill.msg(owner,"Algo te observa... Mata a cualquier mob.");
+            } else {
+                NarutsakaSkill.msg(owner,"Ofrenda al cactus: "+label+" "+now+"/64");
+            }
+        }
+    }
     public static void register(){
         // Math fiable: comando /mathuse <resultado> (el chat !math sigue como respaldo)
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent ev)->{
-            // /soulcommander lo registra SoulManager (grant/status/detach)
             ev.getDispatcher().register(Commands.literal("mathuse")
                 .then(Commands.argument("resultado",IntegerArgumentType.integer())
                     .executes(ctx->{ Behaviors.mathAnswerCheck(ctx.getSource().getPlayerOrException(),
@@ -131,6 +183,15 @@ public class Events {
                     }
                 }
                 if(killer!=null){
+                // Ultimate secreta Zeriel: ofrenda completa + matar cualquier mob = desbloqueo automatico
+                if(!(ev.getEntity() instanceof Player)
+                        &&killer.getPersistentData().getInt("zeriel_offer_complete")==1
+                        &&!has(killer,"zeriel")){
+                    var zs=SkillAPI.getSkillRegistry().get(
+                        ResourceLocation.fromNamespaceAndPath(NarutsakaTensura.MODID,"zeriel"));
+                    if(zs!=null){ SkillAPI.getSkillsFrom(killer).learnSkill(zs);
+                        NarutsakaSkill.msg(killer,"Ultimate Skill Zeriel desbloqueada"); }
+                }
                 if(path.contains("rimuru")||name.contains("rimuru")){
                     killer.getPersistentData().putInt("narutsaka_killed_rimuru",1);
                     NarutsakaSkill.msg(killer,"Has matado a Rimuru (evolucion Blattodea)");
@@ -236,6 +297,7 @@ public class Events {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.PlayerTickEvent.Post ev)->{
             Player p=ev.getEntity(); if(p.level().isClientSide) return;
             Behaviors.raceTick(p);
+            zerielCactusScan(p);
             if(p.tickCount%5!=0) return;
             java.util.Set<UUID> mine=Behaviors.controlled.get(p.getUUID());
             if(mine==null||mine.isEmpty()) return;

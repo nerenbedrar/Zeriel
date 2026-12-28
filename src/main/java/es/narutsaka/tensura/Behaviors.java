@@ -90,6 +90,7 @@ public class Behaviors {
             case "drew" -> NarutsakaSkill.msg(e,on?"Drew: cultivos creciendo a lo loco a 40 bloques":"Drew: crecimiento apagado");
             case "grate" -> NarutsakaSkill.msg(e,on?"Grate: paras y devuelves proyectiles":"Grate: devolucion apagada");
             case "kuro_ultimate" -> setAllNullifications(e,on);
+            case "zeriel" -> zerielCreative(e,on);
             default -> {}
         }
     }
@@ -154,6 +155,7 @@ public class Behaviors {
             case "drew" -> { if(on) drewGrow(e); drewEatQueue(e); }
             case "grate" -> { /* proyectiles en Events (ProjectileImpactEvent) */ }
             case "kuro_ultimate" -> { if(on) setAllNullifications(e,true); tickRadioactive(e); tickPacified(e); }
+            case "zeriel" -> { if(on) zerielCreative(e,true); } // mantiene creativo mientras el toggle este activo
             default -> {}
         }
         // marcas Nuke
@@ -452,6 +454,7 @@ public class Behaviors {
                     NarutsakaSkill.msg(e,"Grate: disparo colateral ("+(int)dmg+" de dano, te cuesta "+(int)self+" de vida)");
                 } else { effect[0]=false; NarutsakaSkill.msg(e,"Grate: apunta a un enemigo"); }
             }
+            case "zeriel" -> zerielAttack(e,t);
             case "kuro_ultimate" -> {
                 if(mode==1){ int n=pacifyHostiles(e);
                     NarutsakaSkill.msg(e,"Kuro: cucaracha amiga, "+n+" hostiles pacificados (jefes no)"); }
@@ -1113,5 +1116,62 @@ public class Behaviors {
             for(int k=0;k<54;k++) setItem(k,b.getItem(page*54+k)); }
         @Override public void setChanged(){ super.setChanged();
             for(int k=0;k<54;k++) base.setItem(page*54+k,getItem(k)); }
+    }
+
+    // ---------- Ultimate secreta Zeriel ----------
+    /** Toggle: creativo completo (vuelo, invulnerable, romper instantaneo,
+        inventario creativo/infinito, sin hambre) guardando el modo anterior;
+        al desactivar vuelve a ese modo (survival si estabas en survival),
+        sin tocar inventario ni progreso. */
+    static void zerielCreative(LivingEntity e,boolean on){
+        if(!(e instanceof ServerPlayer p)) return;
+        var data=p.getPersistentData();
+        if(on){
+            if(p.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.CREATIVE){
+                if(!data.getBoolean("zeriel_creative_active"))
+                    data.putString("zeriel_prev_gamemode",p.gameMode.getGameModeForPlayer().getName());
+                p.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+            }
+            if(!data.getBoolean("zeriel_creative_active")){
+                data.putBoolean("zeriel_creative_active",true);
+                NarutsakaSkill.msg(p,"Zeriel: modo creativo completo");
+            }
+        } else {
+            data.putBoolean("zeriel_creative_active",false);
+            String prev=data.getString("zeriel_prev_gamemode");
+            var mode=net.minecraft.world.level.GameType.byName(prev,net.minecraft.world.level.GameType.SURVIVAL);
+            if(mode==net.minecraft.world.level.GameType.CREATIVE) mode=net.minecraft.world.level.GameType.SURVIVAL;
+            p.setGameMode(mode);
+            NarutsakaSkill.msg(p,"Zeriel: creativo desactivado, vuelves a "+mode.getName());
+        }
+    }
+    /** Set1: rayo insta-kill a lo que tengas delante (64 bloques), te da
+        TODO el EP del objetivo y destruye un area de 50x50 alrededor tuyo
+        (XZ, de -5 a +10 en Y; no rompe bedrock ni bloques irrompibles, sin
+        drops). Cooldown 33s y coste 0 en NarutsakaSkill/Skills. */
+    static void zerielAttack(LivingEntity e,LivingEntity t){
+        if(t==null) t=NarutsakaSkill.target(e,64);
+        if(t!=null&&t.isAlive()){
+            double ep=EnergyHelper.getMaxEP(t);
+            var bolt=EntityType.LIGHTNING_BOLT.create(e.level());
+            if(bolt!=null){ bolt.moveTo(t.getX(),t.getY(),t.getZ()); bolt.setVisualOnly(true);
+                e.level().addFreshEntity(bolt); }
+            t.hurt(e.damageSources().lightningBolt(),Float.MAX_VALUE/4);
+            if(t.isAlive()) t.kill();
+            if(t.isAlive()){ t.setHealth(0); t.die(e.damageSources().lightningBolt()); }
+            if(ep>0) EnergyHelper.increaseMaxEP(e,ep);
+            NarutsakaSkill.msg(e,"Zeriel: "+t.getName().getString()+" fulminado (+"+(long)ep+" EP, todo su EP)");
+        } else {
+            NarutsakaSkill.msg(e,"Zeriel: rayo sin objetivo delante, pero el area cae igual");
+        }
+        BlockPos c=e.blockPosition(); int broken=0;
+        for(int x=-25;x<25;x++) for(int z=-25;z<25;z++) for(int y=-5;y<=10;y++){
+            BlockPos pos=c.offset(x,y,z);
+            var state=e.level().getBlockState(pos);
+            if(state.isAir()||state.getDestroySpeed(e.level(),pos)<0) continue;
+            if(e.level().setBlock(pos,Blocks.AIR.defaultBlockState(),3)) broken++;
+        }
+        particles(e,ParticleTypes.EXPLOSION_EMITTER,5,2);
+        NarutsakaSkill.msg(e,"Zeriel: area 50x50 destruida ("+broken+" bloques)");
     }
 }

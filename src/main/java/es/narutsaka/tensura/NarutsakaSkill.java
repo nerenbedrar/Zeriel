@@ -65,6 +65,7 @@ public class NarutsakaSkill extends Skill {
             case "drew" -> mode==1?60:300;
             case "grate" -> 300;
             case "kuro_ultimate" -> mode==1?300:100;
+            case "zeriel" -> 660; // 33s exactos (Izan)
             default -> Skills.EMPTY.contains(id)?0:60;
         };
     }
