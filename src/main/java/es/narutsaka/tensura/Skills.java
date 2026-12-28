@@ -48,7 +48,7 @@ public class Skills {
         reg("nishio",1,false,5000,800);
         reg("honekushi",2,true,5000,800,300);
         reg("sura",2,false,5000,400,600);
-        reg("nikola",1,false,5000,800);
+        reg("nikola",1,false,5000,0); // interfaz de comandos, sin coste abrirla
         reg("francisco",2,false,5000,700,400);
         reg("tsuki",1,true,5000,0);
         reg("uraume",4,false,5000,300,300,800,800);
@@ -81,7 +81,8 @@ public class Skills {
         // Ultimate secreta Zeriel (Izan, 2026-12-28): sin item, fuera de pools
         // y de la pestana creativa; solo se desbloquea con la ofrenda en cactus
         // + matar un mob (Events). Sin coste de magiculas. Toggle = creativo
-        // completo; Set1 = rayo insta-kill + destruye 50x50 (cooldown 33s).
-        regUltimate("zeriel",1,true,0,0);
+        // completo + pasivos; Set1 rayo /kill 50x50, Set2 salto, Set3 curacion,
+        // Set4 kit, Set5 clima/tiempo, Set6 vision+congelar, Set7 bendicion, Set8 portal.
+        regUltimate("zeriel",8,true,0,0,0,0,0,0,0,0,0); // 8 sets, sin coste
     }
 }

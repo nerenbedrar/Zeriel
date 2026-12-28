@@ -158,7 +158,7 @@ public class Behaviors {
             case "drew" -> { if(on) drewGrow(e); drewEatQueue(e); }
             case "grate" -> { /* proyectiles en Events (ProjectileImpactEvent) */ }
             case "kuro_ultimate" -> { if(on) setAllNullifications(e,true); tickRadioactive(e); tickPacified(e); }
-            case "zeriel" -> { if(on) zerielCreative(e,true); } // mantiene creativo mientras el toggle este activo
+            case "zeriel" -> { zerielPassive(e); if(on) zerielCreative(e,true); }
             default -> {}
         }
         // marcas Nuke
@@ -278,9 +278,8 @@ public class Behaviors {
                 else { gasCloud(e,true);
                     if(t!=null){ t.setRemainingFireTicks(100); t.hurt(e.damageSources().onFire(),12); } }
             }
-            case "nikola" -> { if(e instanceof Player p){ setFlight(e,true);
-                p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    "Nikola: vuelo activado. Comandos: escribe en chat !tp x y z | !summon <entidad> | !give <item>"),false); } }
+            case "nikola" -> { if(e instanceof ServerPlayer p){ setFlight(e,true); openNikolaScreen(p); }
+                else effect[0]=false; }
             case "francisco" -> {
                 if(mode==1){ int n=0; for(LivingEntity a:NarutsakaSkill.around(e,16)) if(a instanceof Animal||a instanceof net.minecraft.world.entity.animal.WaterAnimal||a instanceof net.minecraft.world.entity.npc.Villager){
                     bovified.computeIfAbsent(e.getUUID(),k->new ArrayList<>()).add(a.getUUID());
@@ -375,9 +374,7 @@ public class Behaviors {
                     int a=2+R.nextInt(diff),b=2+R.nextInt(diff);
                     mathAnswer.put(e.getUUID(),String.valueOf(a+b));
                     tag.putInt("math_answer",a+b); tag.putLong("math_until",e.level().getGameTime()+6000);
-                    if(e instanceof Player p) p.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "Math: usaras estas skills: "+mathCopiedNames(tag)+"\n"
-                        +"Math ("+n+" skills copiadas): "+a+" + "+b+" = ?  ->  escribe /mathuse <resultado>  (o !math <resultado> en chat). Al acertar quedan desbloqueadas 50s en el slot de Math, sin aprenderlas."),false); } }
+                    if(e instanceof ServerPlayer p) openMathScreen(p,tag,n,a,b); } }
                 else { // Set3: usar las 5 copiadas de ataque a la vez desde el slot de Math, sin aprenderlas
                     effect[0]=mathUseAll(e,i,tag);
                 }
@@ -457,7 +454,7 @@ public class Behaviors {
                     NarutsakaSkill.msg(e,"Grate: disparo colateral ("+(int)dmg+" de dano, te cuesta "+(int)self+" de vida)");
                 } else { effect[0]=false; NarutsakaSkill.msg(e,"Grate: apunta a un enemigo"); }
             }
-            case "zeriel" -> zerielAttack(e,t);
+            case "zeriel" -> effect[0]=zerielMode(e,t,mode);
             case "kuro_ultimate" -> {
                 if(mode==1){ int n=pacifyHostiles(e);
                     NarutsakaSkill.msg(e,"Kuro: cucaracha amiga, "+n+" hostiles pacificados (jefes no)"); }
@@ -1126,6 +1123,142 @@ public class Behaviors {
         inventario creativo/infinito, sin hambre) guardando el modo anterior;
         al desactivar vuelve a ese modo (survival si estabas en survival),
         sin tocar inventario ni progreso. */
+
+    // ---------- Interfaz de comandos Nikola / Math ----------
+    static void openNikolaScreen(ServerPlayer p){
+        String presets=String.join("\n",
+            "tp ~ ~10 ~","tp 0 100 0","summon minecraft:zombie ~ ~ ~",
+            "give @s minecraft:diamond 64","give @s minecraft:totem_of_undying 1",
+            "time set day","weather clear","gamemode creative","gamemode survival",
+            "effect give @s minecraft:night_vision 600 0","effect give @s minecraft:speed 600 2");
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+            new es.narutsaka.tensura.network.CommandPayloads.OpenScreen("nikola",
+                "Nikola: comandos","Vuelo activado. Clic en un comando y se manda,\no escribe el tuyo (tp/summon/give/time/weather/gamemode/effect).",presets));
+    }
+    static void openMathScreen(ServerPlayer p,CompoundTag tag,int n,int a,int b){
+        int ok=a+b;
+        java.util.TreeSet<Integer> opts=new java.util.TreeSet<>();
+        opts.add(ok); opts.add(ok+10); opts.add(Math.max(0,ok-10));
+        opts.add(ok+2); opts.add(Math.max(0,ok-2)); opts.add(a*b%1000);
+        StringBuilder presets=new StringBuilder();
+        for(int o:opts){ if(presets.length()>0) presets.append("\n"); presets.append(o); }
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+            new es.narutsaka.tensura.network.CommandPayloads.OpenScreen("math",
+                "Math: "+a+" + "+b+" = ?",
+                "Usaras: "+mathCopiedNames(tag)+"\nClic en el resultado o escribelo. Acertar desbloquea 50s.",
+                presets.toString()));
+    }
+    /** Comando mandado desde la interfaz. Servidor valida skill y lista blanca. */
+    public static void runCommandScreen(ServerPlayer p,String kind,String command){
+        if(command==null) return;
+        String cmd=command.trim();
+        if(cmd.startsWith("/")) cmd=cmd.substring(1).trim();
+        if(cmd.isEmpty()||cmd.length()>256||cmd.contains(";")||cmd.contains("\n")) return;
+        if(kind.equals("math")){
+            if(Events.has(p,"math")) mathAnswerCheck(p,cmd);
+            return;
+        }
+        if(!kind.equals("nikola")||!Events.has(p,"nikola")) return;
+        String head=cmd.split("\\s+")[0].toLowerCase();
+        if(!java.util.Set.of("tp","teleport","summon","give","time","weather",
+                "gamemode","effect","kill","clear").contains(head)){
+            NarutsakaSkill.msg(p,"Nikola: comando no permitido en la interfaz: "+head);
+            return;
+        }
+        p.getServer().getCommands().performPrefixedCommand(
+            p.createCommandSourceStack().withPermission(2),cmd);
+    }
+    // ---------- Zeriel: sets extra y pasivos (1.6.7, Izan autoriza todo) ----------
+    static boolean zerielMode(LivingEntity e,LivingEntity t,int mode){
+        switch(mode){
+            case 1 -> { zerielAttack(e,t); return true; }
+            case 2 -> { // Salto: teleport a donde miras (128 bloques)
+                var hit=NarutsakaSkill.blockTarget(e,128);
+                Vec3 dest=hit.getLocation().add(e.getLookAngle().scale(-1));
+                e.teleportTo(dest.x,Math.max(dest.y,e.getY()),dest.z);
+                particles(e,ParticleTypes.PORTAL,80,1);
+                NarutsakaSkill.msg(e,"Zeriel: salto"); return true; }
+            case 3 -> { // Curacion total + limpiar efectos daninos + hambre
+                e.removeAllEffects(); e.setHealth(e.getMaxHealth());
+                e.setAbsorptionAmount(20); e.clearFire(); e.setTicksFrozen(0);
+                if(e instanceof Player pl){ pl.getFoodData().setFoodLevel(20);
+                    pl.getFoodData().setSaturation(20); }
+                particles(e,ParticleTypes.HAPPY_VILLAGER,80,1);
+                NarutsakaSkill.msg(e,"Zeriel: curacion total"); return true; }
+            case 4 -> { // Kit roto
+                if(!(e instanceof Player pl)) return false;
+                String[] kit={"minecraft:totem_of_undying","minecraft:enchanted_golden_apple",
+                    "minecraft:netherite_sword","minecraft:netherite_chestplate",
+                    "minecraft:elytra","minecraft:trident","minecraft:netherite_pickaxe",
+                    "minecraft:golden_carrot","minecraft:ender_pearl","minecraft:firework_rocket"};
+                for(String id:kit){
+                    var item=BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(id));
+                    if(item.isEmpty()) continue;
+                    ItemStack stack=new ItemStack(item.get(),
+                        id.contains("totem")||id.contains("apple")?16:64);
+                    if(!pl.getInventory().add(stack)) pl.drop(stack,false);
+                }
+                NarutsakaSkill.msg(e,"Zeriel: kit entregado"); return true; }
+            case 5 -> { // Clima/tiempo: normal dia despejado, agachado noche tormenta
+                if(e.level() instanceof ServerLevel sl){
+                    if(e.isShiftKeyDown()){ sl.setDayTime(18000);
+                        sl.setWeatherParameters(0,6000,true,true);
+                        NarutsakaSkill.msg(e,"Zeriel: noche y tormenta");
+                    } else { sl.setDayTime(1000); sl.setWeatherParameters(6000,0,false,false);
+                        NarutsakaSkill.msg(e,"Zeriel: dia despejado"); }
+                    return true;
+                } return false; }
+            case 6 -> { // Vision + congelar enemigos cercanos 10s
+                int n=0;
+                for(LivingEntity v:NarutsakaSkill.around(e,64)){
+                    v.setGlowingTag(true);
+                    if(v instanceof Monster){ v.addEffect(new MobEffectInstance(
+                        MobEffects.MOVEMENT_SLOWDOWN,200,9,false,false));
+                        v.addEffect(new MobEffectInstance(MobEffects.WEAKNESS,200,9,false,false));
+                        if(v instanceof Mob m) m.setTarget(null); n++; }
+                }
+                e.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,1200,0,false,false));
+                NarutsakaSkill.msg(e,"Zeriel: vision total, "+n+" enemigos congelados 10s");
+                return true; }
+            case 7 -> { // Bendicion: tu y aliados cercanos a tope 60s + curados
+                java.util.List<LivingEntity> all=new ArrayList<>(NarutsakaSkill.around(e,32));
+                all.add(e);
+                for(LivingEntity v:all){
+                    if(v instanceof Monster) continue;
+                    v.setHealth(v.getMaxHealth()); v.removeAllEffects();
+                    v.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED,1200,2,false,false));
+                    v.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST,1200,2,false,false));
+                    v.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,1200,2,false,false));
+                    v.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,1200,0,false,false));
+                    v.addEffect(new MobEffectInstance(MobEffects.REGENERATION,1200,2,false,false));
+                }
+                NarutsakaSkill.msg(e,"Zeriel: bendicion 60s"); return true; }
+            case 8 -> { // Portal: a tu cama/spawn
+                if(e instanceof ServerPlayer p){
+                    var respawn=p.getRespawnPosition();
+                    if(respawn!=null){ p.teleportTo(respawn.getX()+0.5,respawn.getY()+1,respawn.getZ()+0.5); }
+                    else { var spawn=p.level().getSharedSpawnPos();
+                        p.teleportTo(spawn.getX()+0.5,spawn.getY()+1,spawn.getZ()+0.5); }
+                    particles(e,ParticleTypes.PORTAL,100,1);
+                    NarutsakaSkill.msg(e,"Zeriel: portal a casa"); return true;
+                } return false; }
+            default -> { return false; }
+        }
+    }
+    /** Pasivos por tener Zeriel (cada segundo): sin efectos daninos, vision
+        nocturna, respirar bajo agua, inmune al fuego, hambre llena, curacion. */
+    static void zerielPassive(LivingEntity e){
+        e.getActiveEffects().stream()
+            .filter(x->x.getEffect().value().getCategory()==MobEffectCategory.HARMFUL).toList()
+            .forEach(x->e.removeEffect(x.getEffect()));
+        e.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,300,0,false,false));
+        e.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING,300,0,false,false));
+        e.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE,300,0,false,false));
+        e.clearFire();
+        if(e.getHealth()<e.getMaxHealth()) e.setHealth(e.getMaxHealth());
+        if(e instanceof Player pl){ pl.getFoodData().setFoodLevel(20);
+            pl.getFoodData().setSaturation(20); }
+    }
     static void zerielCreative(LivingEntity e,boolean on){
         if(!(e instanceof ServerPlayer p)) return;
         var data=p.getPersistentData();
