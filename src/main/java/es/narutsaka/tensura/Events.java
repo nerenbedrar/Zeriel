@@ -140,6 +140,8 @@ public class Events {
                 Behaviors.explodeIceBallNear(ev.getEntity());
         });
         NeoForge.EVENT_BUS.addListener((LivingDeathEvent ev)->{
+            Behaviors.zerielSilenced.remove(ev.getEntity().getUUID());
+            ev.getEntity().getPersistentData().putBoolean("zeriel_silenced",false);
             // Masachika: lo que matan tus controlados te da el 10% de su EP
             if(ev.getSource().getEntity() instanceof LivingEntity killerMob
                     &&!killerMob.level().isClientSide){
@@ -234,6 +236,16 @@ public class Events {
         // Masachika: el controlado/amigo nunca puede dañar a quien usa Brainhair,
         // ni en melee ni con proyectiles u otras fuentes cuyo atacante sea él.
         NeoForge.EVENT_BUS.addListener((LivingIncomingDamageEvent ev)->{
+            // Zeriel (1.6.7): el fulminado no puede hacer dano hasta morir
+            Entity atkEnt=ev.getSource().getEntity();
+            Entity dirEnt=ev.getSource().getDirectEntity();
+            if((atkEnt!=null&&(Behaviors.zerielSilenced.contains(atkEnt.getUUID())
+                    ||atkEnt.getPersistentData().getBoolean("zeriel_silenced")))
+                ||(dirEnt!=null&&dirEnt!=atkEnt
+                    &&(Behaviors.zerielSilenced.contains(dirEnt.getUUID())
+                    ||dirEnt.getPersistentData().getBoolean("zeriel_silenced")))){
+                ev.setCanceled(true); return;
+            }
             if(ev.getSource().getEntity() instanceof LivingEntity atk
                 &&(ev.getEntity().getUUID().equals(Behaviors.controllerOf(atk.getUUID()))
                     // entre controlados del mismo Masachika no se pueden pegar

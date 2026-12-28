@@ -251,7 +251,7 @@
   "narutsaka_tensura.skill.kuro_ultimate.mode.2": "Radioactividad",
   "narutsaka_tensura.skill.mode.kuro_ultimate.mode2": "Radioactividad",
   "narutsaka_tensura.skill.zeriel": "Zeriel (Ultimate)",
-  "narutsaka_tensura.skill.zeriel.description": "Secret Ultimate Skill.\nToggle: full creative (flight,\ninvulnerable, instant break,\ninfinite inventory, no hunger);\ntoggling off returns you to\nsurvival losing nothing.\nSet1 Lightning: insta-kill\nwhatever is in front of you, gain\nall its EP and destroy a 50x50\narea around you. Cooldown 33s.\nNo magicule cost.",
+  "narutsaka_tensura.skill.zeriel.description": "Secret Ultimate Skill.\nToggle: full creative (flight,\ninvulnerable, instant break,\ninfinite inventory, no hunger);\ntoggling off returns you to\nsurvival losing nothing.\nSet1 Lightning: infinite physical\nand spiritual damage at once, the\nsame to everything alive in 50x50\n(bosses and creative included),\nbypasses infinite regeneration,\nenemies cannot deal damage until\nthey die, gain all their EP and\ndestroy the area. Cooldown 33s.\nNo magicule cost.",
   "narutsaka_tensura.skill.zeriel.mode.1": "Lightning",
   "narutsaka_tensura.skill.mode.zeriel.mode1": "Lightning",
   "narutsaka_tensura.race.cucaracha": "Cucaracha",

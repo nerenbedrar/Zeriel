@@ -251,7 +251,7 @@
   "narutsaka_tensura.skill.kuro_ultimate.mode.2": "Radioactividad",
   "narutsaka_tensura.skill.mode.kuro_ultimate.mode2": "Radioactividad",
   "narutsaka_tensura.skill.zeriel": "Zeriel (Ultimate)",
-  "narutsaka_tensura.skill.zeriel.description": "Ultimate Skill secreta.\nToggle: creativo completo\n(vuelo, invulnerable, romper\ninstantaneo, inventario infinito,\nsin hambre); al desactivar vuelves\na survival sin perder nada.\nSet1 Rayo: insta-kill a lo que\ntengas delante, te da todo su EP\ny destruye un area de 50x50 a tu\nalrededor. Cooldown 33s.\nSin coste de magiculas.",
+  "narutsaka_tensura.skill.zeriel.description": "Ultimate Skill secreta.\nToggle: creativo completo\n(vuelo, invulnerable, romper\ninstantaneo, inventario infinito,\nsin hambre); al desactivar vuelves\na survival sin perder nada.\nSet1 Rayo: dano infinito fisico\ny espiritual a la vez, el mismo\na todo lo vivo en 50x50 (jefes\ny creativo incluidos), salta la\nregeneracion infinita, el enemigo\nno puede hacer dano hasta morir,\nte da todo su EP y destruye el\narea. Cooldown 33s. Sin coste.",
   "narutsaka_tensura.skill.zeriel.mode.1": "Rayo",
   "narutsaka_tensura.skill.mode.zeriel.mode1": "Rayo",
   "narutsaka_tensura.race.cucaracha": "Cucaracha",

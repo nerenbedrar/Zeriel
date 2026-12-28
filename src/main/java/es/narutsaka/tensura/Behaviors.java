@@ -1,6 +1,9 @@
 package es.narutsaka.tensura;
 import io.github.manasmods.manascore.skill.api.*;
 import io.github.manasmods.tensura.util.EnergyHelper;
+import io.github.manasmods.tensura.damage.TensuraDamageHelper;
+import io.github.manasmods.tensura.damage.TensuraDamageSource;
+import io.github.manasmods.tensura.damage.TensuraDamageTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -1145,25 +1148,46 @@ public class Behaviors {
             NarutsakaSkill.msg(p,"Zeriel: creativo desactivado, vuelves a "+mode.getName());
         }
     }
-    /** Set1: rayo insta-kill a lo que tengas delante (64 bloques), te da
-        TODO el EP del objetivo y destruye un area de 50x50 alrededor tuyo
-        (XZ, de -5 a +10 en Y; no rompe bedrock ni bloques irrompibles, sin
-        drops). Cooldown 33s y coste 0 en NarutsakaSkill/Skills. */
+    /** Set1 Rayo (1.6.7, Izan): dano INFINITO fisico + espiritual a la vez,
+        el MISMO a cada objetivo (no se reparte entre ellos): objetivo de
+        delante (64 bloques) + TODO lo vivo en el area 50x50 alrededor
+        (XZ +-25, Y +-25), incluidos jefes/bosses y jugadores en creativo.
+        Salta regeneracion infinita y demas regeneraciones/resurrecciones
+        (apaga esos toggles y quita efectos), resistencias/anulaciones
+        (bypass total), invulnerabilidad y creativo. Mientras el rayo cae
+        y hasta morir, el enemigo no puede hacer dano (marca
+        zeriel_silenced que Events usa para cancelar su dano saliente).
+        Te da TODO el EP de cada muerto, sumado. Destruye el area 50x50
+        (XZ, Y -5..+10, sin bedrock/irrompibles, sin drops).
+        Cooldown 33s, coste 0. */
+    static final Set<UUID> zerielSilenced=Collections.synchronizedSet(new HashSet<>());
     static void zerielAttack(LivingEntity e,LivingEntity t){
         if(t==null) t=NarutsakaSkill.target(e,64);
-        if(t!=null&&t.isAlive()){
-            double ep=EnergyHelper.getMaxEP(t);
+        // Victimas: principal + todo lo vivo cercano (sin ti, sin armor stands)
+        LinkedHashSet<LivingEntity> victims=new LinkedHashSet<>();
+        if(t!=null&&t.isAlive()&&t!=e) victims.add(t);
+        var box=e.getBoundingBox().inflate(25,25,25);
+        for(LivingEntity v:e.level().getEntitiesOfClass(LivingEntity.class,box,
+                x->x!=e&&x.isAlive()
+                    &&!(x instanceof net.minecraft.world.entity.decoration.ArmorStand)
+                    &&Math.abs(x.getX()-e.getX())<=25&&Math.abs(x.getZ()-e.getZ())<=25
+                    &&Math.abs(x.getY()-e.getY())<=25))
+            victims.add(v);
+        double totalEp=0; int killed=0;
+        for(LivingEntity v:victims){
+            double ep=EnergyHelper.getMaxEP(v);
+            // No puede hacer dano hasta morir, desde ya
+            zerielSilenced.add(v.getUUID());
+            v.getPersistentData().putBoolean("zeriel_silenced",true);
+            if(v instanceof Mob m) m.setTarget(null);
             var bolt=EntityType.LIGHTNING_BOLT.create(e.level());
-            if(bolt!=null){ bolt.moveTo(t.getX(),t.getY(),t.getZ()); bolt.setVisualOnly(true);
+            if(bolt!=null){ bolt.moveTo(v.getX(),v.getY(),v.getZ()); bolt.setVisualOnly(true);
                 e.level().addFreshEntity(bolt); }
-            t.hurt(e.damageSources().lightningBolt(),Float.MAX_VALUE/4);
-            if(t.isAlive()) t.kill();
-            if(t.isAlive()){ t.setHealth(0); t.die(e.damageSources().lightningBolt()); }
-            if(ep>0) EnergyHelper.increaseMaxEP(e,ep);
-            NarutsakaSkill.msg(e,"Zeriel: "+t.getName().getString()+" fulminado (+"+(long)ep+" EP, todo su EP)");
-        } else {
-            NarutsakaSkill.msg(e,"Zeriel: rayo sin objetivo delante, pero el area cae igual");
+            if(zerielKill(e,v)){ killed++; if(ep>0) totalEp+=ep; }
         }
+        if(totalEp>0) EnergyHelper.increaseMaxEP(e,totalEp);
+        if(killed>0) NarutsakaSkill.msg(e,"Zeriel: "+killed+" fulminados (+"+(long)totalEp+" EP, todo su EP)");
+        else NarutsakaSkill.msg(e,"Zeriel: rayo sin nadie cerca, pero el area cae igual");
         BlockPos c=e.blockPosition(); int broken=0;
         for(int x=-25;x<25;x++) for(int z=-25;z<25;z++) for(int y=-5;y<=10;y++){
             BlockPos pos=c.offset(x,y,z);
@@ -1173,5 +1197,65 @@ public class Behaviors {
         }
         particles(e,ParticleTypes.EXPLOSION_EMITTER,5,2);
         NarutsakaSkill.msg(e,"Zeriel: area 50x50 destruida ("+broken+" bloques)");
+    }
+    /** Mata saltando regeneracion infinita/resurreccion, resistencias,
+        invulnerabilidad, bosses y creativo. true si murio o fue eliminado. */
+    static boolean zerielKill(LivingEntity e,LivingEntity v){
+        for(int intento=0;intento<3&&v.isAlive()&&!v.isRemoved();intento++){
+            // Fuera regeneraciones/resurrecciones: apaga toggles y quita efectos
+            try{
+                for(var inst:new ArrayList<>(SkillAPI.getSkillsFrom(v).getLearnedSkills())){
+                    String path=inst.getSkillId()==null?"":inst.getSkillId().getPath();
+                    if(path.contains("regeneration")||path.contains("resurrect")
+                            ||path.contains("rebirth")||path.contains("immortal")
+                            ||path.contains("undying")||path.contains("revival")
+                            ||path.contains("reincarnation")){
+                        if(inst.isToggled()){ inst.setToggled(false);
+                            try{ inst.onToggleOff(v); }catch(Throwable ignored){} }
+                    }
+                }
+            }catch(Throwable ignored){}
+            v.removeAllEffects();
+            v.setAbsorptionAmount(0);
+            v.setInvulnerable(false);
+            if(v instanceof Player pl){ pl.getAbilities().invulnerable=false; pl.onUpdateAbilities(); }
+            v.invulnerableTime=0;
+            // Dano infinito fisico Y espiritual a la vez, igual para cada uno
+            try{
+                DamageSource fisico=e.damageSources().mobAttack(e);
+                if(fisico instanceof TensuraDamageSource td){
+                    td.tensura$setResistanceBypassLevel(1f);
+                    td.tensura$setBarrierBypassLevel(1f);
+                }
+                v.hurt(fisico,Float.MAX_VALUE/4);
+            }catch(Throwable ignored){}
+            if(v.isAlive()){
+                try{ TensuraDamageHelper.directSpiritualHurt(v,e,Float.MAX_VALUE/4,0f); }
+                catch(Throwable ignored){}
+            }
+            if(v.isAlive()){
+                try{
+                    DamageSource alma=TensuraDamageTypes.getEntityDamageSource(
+                        e.level(),TensuraDamageTypes.SOUL_SCATTER,e);
+                    if(alma instanceof TensuraDamageSource td){
+                        td.tensura$setResistanceBypassLevel(1f);
+                        td.tensura$setBarrierBypassLevel(1f);
+                    }
+                    v.invulnerableTime=0; v.hurt(alma,Float.MAX_VALUE/4);
+                }catch(Throwable ignored){}
+            }
+            // Fuentes que saltan invulnerabilidad/creativo (vacio / generic kill)
+            if(v.isAlive()){ v.invulnerableTime=0; v.hurt(v.damageSources().fellOutOfWorld(),Float.MAX_VALUE/4); }
+            if(v.isAlive()){ v.invulnerableTime=0; v.kill(); }
+            if(v.isAlive()){ v.setHealth(0); v.die(v.damageSources().fellOutOfWorld()); }
+        }
+        if(v.isAlive()&&!v.isRemoved()&&!(v instanceof Player)){
+            // Boss que ni asi muere (fases/animaciones): eliminado del mundo
+            v.discard();
+        }
+        boolean dead=!v.isAlive()||v.isRemoved();
+        if(dead){ zerielSilenced.remove(v.getUUID());
+            v.getPersistentData().putBoolean("zeriel_silenced",false); }
+        return dead;
     }
 }
