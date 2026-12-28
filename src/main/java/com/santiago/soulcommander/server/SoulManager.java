@@ -288,7 +288,7 @@ public final class SoulManager {
                     msg(player, "tensura_soul_commander.message.unknown_mode", mode);
                     yield false;
                 }
-            }
+            };
         } catch (Throwable t) {
             SoulCommanderMod.LOGGER.error("Soul Commander mode {} failed for {}", mode, player.getName().getString(), t);
             // Rewrite must never expel (Santiago, 1.6.2): a failure while
