@@ -133,7 +133,8 @@ public final class SoulManager {
     }
 
     public static boolean hasSoulCommander(LivingEntity entity) {
-        return SoulCommanderMod.SOUL_COMMANDER.get() != null
+        return SoulCommanderMod.SOUL_COMMANDER != null
+                && SoulCommanderMod.SOUL_COMMANDER.get() != null
                 && SkillUtils.hasSkill(entity, SoulCommanderMod.SOUL_COMMANDER.get());
     }
 
@@ -159,20 +160,25 @@ public final class SoulManager {
 
     // ------------------------------------------------------------------ modes
 
-    public static void onSkillPressed(ServerPlayer player, int mode) {
+    /** Returns true if the mode had an effect (cost gate refunds otherwise). */
+    public static boolean onSkillPressed(ServerPlayer player, int mode) {
         try {
-            switch (mode) {
+            return switch (mode) {
                 case SoulCommanderSkill.MODE_POSSESS -> togglePossess(player);
                 case SoulCommanderSkill.MODE_REWRITE -> rewrite(player);
                 case SoulCommanderSkill.MODE_TAKEOVER -> toggleTakeover(player);
                 case SoulCommanderSkill.MODE_SUGGESTION -> suggestion(player);
                 case SoulCommanderSkill.MODE_PURIFYING_TOUCH -> purifyingTouch(player);
                 case SoulCommanderSkill.MODE_CONVERT -> convert(player);
-                default -> msg(player, "tensura_soul_commander.message.unknown_mode", mode);
-            }
+                default -> {
+                    msg(player, "tensura_soul_commander.message.unknown_mode", mode);
+                    yield false;
+                }
+            };
         } catch (Throwable t) {
             SoulCommanderMod.LOGGER.error("Soul Commander mode {} failed for {}", mode, player.getName().getString(), t);
             forceDetach(player, true);
+            return false;
         }
     }
 
@@ -218,16 +224,16 @@ public final class SoulManager {
                 host != null ? host.getId() : -1, host != null));
     }
 
-    private static void togglePossess(ServerPlayer player) {
+    private static boolean togglePossess(ServerPlayer player) {
         State s = state(player);
         if (s.phase != SoulLogic.Phase.NONE) {
             detach(player, true);
-            return;
+            return true;
         }
         LivingEntity target = targetedMob(player, SoulConfig.POSSESS_RANGE.get());
         if (target == null) {
             msg(player, "tensura_soul_commander.message.no_target");
-            return;
+            return false;
         }
         // Other players' clone bodies cannot be possessed. The
         // no_possession tag is ignored completely (Santiago, 2026-12-28):
@@ -235,12 +241,12 @@ public final class SoulManager {
         // stands and dummies are all possessable if thresholds pass.
         if (target instanceof CloneEntity clone && !clone.isOwnedBy(player)) {
             msg(player, "tensura_soul_commander.message.no_possession_target");
-            return;
+            return false;
         }
         // EP-band thresholds (Santiago real-client test, 2026-12-28):
         // at/below 100% of wielder EP no health requirement; 100-125% EP
         // requires below 50% health; spiritual protection hardens both
-        // bands proportionally (40% free / 50% below 25% health).
+        // bands proportionally (below 50% EP free / 50-62.5% EP below 25% health).
         boolean spiritualProtected = hasSpiritualProtection(target);
         IExistence targetEx = existence(target);
         IExistence selfEx = existence(player);
@@ -252,7 +258,7 @@ public final class SoulManager {
                     spiritualProtected ? "50" : "100",
                     spiritualProtected ? "62.5" : "125",
                     spiritualProtected ? "25" : "50");
-            return;
+            return false;
         }
         // No body is left behind (Santiago, 2026-12-28): the soul attaches
         // inside the host without making the body its own, the wielder's
@@ -268,6 +274,7 @@ public final class SoulManager {
         syncPossessCamera(player, target);
         if (target instanceof Mob mob && mob.getTarget() == player) mob.setTarget(null);
         msg(player, "tensura_soul_commander.message.possessing", target.getDisplayName());
+        return true;
     }
 
     private static boolean hasSpiritualProtection(LivingEntity target) {
@@ -279,12 +286,12 @@ public final class SoulManager {
         }
     }
 
-    private static void rewrite(ServerPlayer player) {
+    private static boolean rewrite(ServerPlayer player) {
         State s = state(player);
         LivingEntity host = host(player);
         if (s.phase != SoulLogic.Phase.POSSESS || host == null) {
             msg(player, "tensura_soul_commander.message.only_while_possessing");
-            return;
+            return false;
         }
         int ticks = SoulLogic.rewriteSleepTicks(SoulConfig.REWRITE_SLEEP_SECONDS.get());
         // Santiago clarification (2026-12-28): Takeover needs the host
@@ -303,6 +310,7 @@ public final class SoulManager {
         player.teleportTo(host.getX(), host.getY(), host.getZ());
         syncPossessCamera(player, host);
         msg(player, "tensura_soul_commander.message.rewritten");
+        return true;
     }
 
     /**
@@ -330,7 +338,7 @@ public final class SoulManager {
         if (host != null) host.removeEffect(TensuraMobEffects.SLEEP);
     }
 
-    private static void toggleTakeover(ServerPlayer player) {
+    private static boolean toggleTakeover(ServerPlayer player) {
         State s = state(player);
         if (s.phase == SoulLogic.Phase.TAKEOVER) {
             // Step back to coexisting possession inside the host.
@@ -344,14 +352,14 @@ public final class SoulManager {
             player.setInvulnerable(true);
             syncPossessCamera(player, host);
             msg(player, "tensura_soul_commander.message.takeover_end");
-            return;
+            return true;
         }
         LivingEntity host = host(player);
         // Gate is the active SLEEP effect only (Santiago, 2026-12-28):
         // no Sleep Mode / sleepModeTime recognition, no Rewrite window.
         if (!SoulLogic.canTakeover(s.phase, hostHasSleepEffect(host))) {
             msg(player, "tensura_soul_commander.message.takeover_needs_sleep");
-            return;
+            return false;
         }
         s.phase = SoulLogic.Phase.TAKEOVER;
         clearRewriteSleepEffect(host); // effect consumed; sleep again to re-enter
@@ -376,6 +384,7 @@ public final class SoulManager {
         applyTakeoverStats(player, host);
         copyIntrinsicSkills(player, host, s);
         msg(player, "tensura_soul_commander.message.takeover");
+        return true;
     }
 
     private static void restoreHostControl(LivingEntity host, State s) {
@@ -474,7 +483,7 @@ public final class SoulManager {
         for (ManasSkillInstance instance : hostSkills) {
             ManasSkill skill = instance.getSkill();
             if (!(skill instanceof Skill)) continue;
-            if (skill == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
+            if (SoulCommanderMod.SOUL_COMMANDER != null && skill == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
             ResourceLocation id = skill.getRegistryName();
             if (id != null && id.getNamespace().equals("tensura")
                     && (id.getPath().equals("possession")
@@ -507,12 +516,12 @@ public final class SoulManager {
      * implanted clearing/retargeting. A small action-bar text names the
      * new state every activation.
      */
-    private static void suggestion(ServerPlayer player) {
+    private static boolean suggestion(ServerPlayer player) {
         LivingEntity target = host(player);
         if (target == null) target = targetedMob(player, SoulConfig.POSSESS_RANGE.get());
         if (target == null) {
             msg(player, "tensura_soul_commander.message.no_target");
-            return;
+            return false;
         }
         SoulLogic.Suggestion next = SoulLogic.nextSuggestion(SUGGESTIONS.get(target.getUUID()));
         if (next == SoulLogic.Suggestion.NEUTRAL) {
@@ -526,21 +535,23 @@ public final class SoulManager {
             case NEUTRAL -> "tensura_soul_commander.message.suggestion_neutral";
             case AGGRESSIVE -> "tensura_soul_commander.message.suggestion_aggressive";
         });
+        return true;
     }
 
-    private static void purifyingTouch(ServerPlayer player) {
+    private static boolean purifyingTouch(ServerPlayer player) {
         State s = state(player);
         long now = System.currentTimeMillis();
         if (now < s.purifyingCooldownUntil) {
             msg(player, "tensura_soul_commander.message.cooldown",
                     (s.purifyingCooldownUntil - now + 999) / 1000);
-            return;
+            return false;
         }
         int seconds = SoulConfig.PURIFYING_TOUCH_SECONDS.get();
         player.addEffect(new MobEffectInstance(SoulCommanderMod.PURIFYING_TOUCH,
                 seconds * 20, 0, false, true));
         s.purifyingCooldownUntil = now + SoulConfig.PURIFYING_TOUCH_COOLDOWN_SECONDS.get() * 1000L;
         msg(player, "tensura_soul_commander.message.purifying_ready", seconds);
+        return true;
     }
 
     /**
@@ -567,31 +578,32 @@ public final class SoulManager {
         return s.convertAmount > 0 ? s.convertAmount
                 : SoulConfig.CONVERSION_DEFAULT_AMOUNT.get();
     }
-    private static void convert(ServerPlayer player) {
+    private static boolean convert(ServerPlayer player) {
         State s = state(player);
         if (!SoulLogic.canConvert(s.phase)) {
             msg(player, "tensura_soul_commander.message.convert_blocked");
-            return;
+            return false;
         }
         IExistence ex = existence(player);
-        if (ex == null) return;
+        if (ex == null) return false;
         double chunk = selectedConvertAmount(s);
         if (player.isShiftKeyDown()) {
             // magicules -> spiritrons -> aura (holy power)
             double amount = SoulLogic.conversionAmount(ex.getMagicule(), chunk);
-            if (amount <= 0) { msg(player, "tensura_soul_commander.message.no_magicules"); return; }
+            if (amount <= 0) { msg(player, "tensura_soul_commander.message.no_magicules"); return false; }
             ex.setMagicule(ex.getMagicule() - amount);
             ex.setAura(ex.getAura() + amount / SoulConfig.AURA_TO_MAGICULE_RATE.get());
             msg(player, "tensura_soul_commander.message.converted_magicules", (long) amount);
         } else {
             // aura (holy power) -> spiritrons -> magicules
             double amount = SoulLogic.conversionAmount(ex.getAura(), chunk);
-            if (amount <= 0) { msg(player, "tensura_soul_commander.message.no_aura"); return; }
+            if (amount <= 0) { msg(player, "tensura_soul_commander.message.no_aura"); return false; }
             ex.setAura(ex.getAura() - amount);
             ex.setMagicule(ex.getMagicule() + amount * SoulConfig.AURA_TO_MAGICULE_RATE.get());
             msg(player, "tensura_soul_commander.message.converted_aura", (long) amount);
         }
         ex.markDirty();
+        return true;
     }
 
     // ------------------------------------------------------------------ detach
@@ -822,7 +834,7 @@ public final class SoulManager {
         }
         int granted = 0;
         for (ManasSkillInstance instance : skills) {
-            if (instance.getSkill() == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
+            if (SoulCommanderMod.SOUL_COMMANDER != null && instance.getSkill() == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
             try {
                 if (SkillHelper.learnSkill(player, instance.getSkill())) granted++;
             } catch (Throwable t) {

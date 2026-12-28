@@ -76,8 +76,7 @@ public class Events {
             item.getPersistentData().putBoolean("zeriel_counted",true);
             // Credito a quien tiro el item si esta en el nivel; si no, a quien escanea.
             Player owner=scanner;
-            if(item.getOwner()!=null&&scanner.level() instanceof net.minecraft.server.level.ServerLevel sl
-                    &&sl.getEntity(item.getOwner()) instanceof Player op) owner=op;
+            if(item.getOwner() instanceof Player op) owner=op;
             if(has(owner,"zeriel")||owner.getPersistentData().getInt("zeriel_offer_complete")==1) continue;
             String key="zeriel_offer_"+id.getPath();
             int before=owner.getPersistentData().getInt(key);
