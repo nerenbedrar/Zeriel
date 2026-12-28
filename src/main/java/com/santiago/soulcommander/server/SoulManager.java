@@ -226,7 +226,7 @@ public final class SoulManager {
 
     private static CloneEntity body(ServerPlayer player) {
         Entity e = findEntity(player, state(player).bodyId);
-        return e instanceof CloneEntity clone && !clone.isRemoved() ? clone : null; // isRemoved: isAlive exigiria SmartBrainLib en compilacion
+        return e instanceof CloneEntity clone && !e.isRemoved() ? clone : null; // e.isRemoved: metodos de CloneEntity exigirian SmartBrainLib en compilacion
     }
 
     /**
