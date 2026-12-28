@@ -104,42 +104,19 @@ public final class SoulLogic {
         return targetEp < wielderEp;
     }
 
-    /** Takeover is only legal from possession while the host is in rewritten Sleep Mode. */
-    public static boolean canTakeover(Phase phase, boolean hostRewrittenSleep) {
-        return phase == Phase.POSSESS && hostRewrittenSleep;
+    /**
+     * Takeover gate (Santiago clarification, 2026-12-28): possession phase
+     * and the host is sleeping under the active SLEEP effect. NOT Tensura
+     * Sleep Mode (sleepModeTime): Rewrite already gives the host the SLEEP
+     * effect, and that effect alone is what Takeover recognises.
+     */
+    public static boolean canTakeover(Phase phase, boolean hostHasSleepEffect) {
+        return phase == Phase.POSSESS && hostHasSleepEffect;
     }
 
-    /**
-     * Rewrite duration in ticks (Santiago real-client report, 2026-12-28:
-     * "takeover doesn't recognize the sleep effect it inflicts as sleep
-     * mode"). Tensura's IExistence.sleepModeTime is a TICK counter
-     * (decremented once per tick, cleared to -1 when magicules are full),
-     * not seconds: passing the configured seconds made real Sleep Mode
-     * last 1/20th of the intended window and vanish almost immediately,
-     * leaving only the SLEEP mob effect, which is not Sleep Mode.
-     */
+    /** Rewrite SLEEP-effect duration in ticks from configured seconds. */
     public static int rewriteSleepTicks(int seconds) {
         return Math.max(0, seconds) * 20;
-    }
-
-    /** Ticks left in the Rewrite window; 0 once it has expired. */
-    public static long rewrittenSleepRemaining(long nowTick, long untilTick) {
-        return Math.max(0, untilTick - nowTick);
-    }
-
-    /**
-     * Takeover gate, unweakened: possession phase, Rewrite was actually
-     * used on this host, its window has not expired, and the host is in
-     * real Sleep Mode / forced sleep right now (Tensura's own
-     * SleepEffect.isForcedSleeping, the SLEEP effect, or sleepModeTime).
-     * Natural sleep without Rewrite never opens the gate.
-     */
-    public static boolean canTakeoverAfterRewrite(Phase phase, boolean rewritten,
-                                                  long nowTick, long untilTick,
-                                                  boolean hostSleeping) {
-        return canTakeover(phase, rewritten
-                && rewrittenSleepRemaining(nowTick, untilTick) > 0
-                && hostSleeping);
     }
 
     /**

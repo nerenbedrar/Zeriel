@@ -36,7 +36,7 @@ public final class SoulConfig {
         PURIFYING_TOUCH_SECONDS = b.comment("How long the Purifying Touch effect lasts on the wielder")
                 .defineInRange("purifyingTouchSeconds", 10, 1, 120);
         PURIFYING_TOUCH_COOLDOWN_SECONDS = b.defineInRange("purifyingTouchCooldownSeconds", 60, 0, 3600);
-        REWRITE_SLEEP_SECONDS = b.comment("Sleep Mode duration forced by Rewrite")
+        REWRITE_SLEEP_SECONDS = b.comment("SLEEP effect duration forced by Rewrite (not Sleep Mode)")
                 .defineInRange("rewriteSleepSeconds", 60, 5, 3600);
         ANGELIC_EP_THRESHOLD = b.comment("Purifying a Majin above this EP adds wings/horns/halo to the player model")
                 .defineInRange("angelicEpThreshold", 40000.0, 0.0, 1.0e9);

@@ -66,26 +66,17 @@ class SoulLogicTest {
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, false));
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
     }
-    @Test void rewriteSleepModeTicksAndGate() {
-        // sleepModeTime is ticks, not seconds (Santiago, 2026-12-28).
+    @Test void rewriteSleepEffectTicksAndGate() {
+        // Santiago clarification (2026-12-28): Takeover recognises the
+        // SLEEP effect, not Sleep Mode. Effect duration is ticks.
         assertEquals(1200, SoulLogic.rewriteSleepTicks(60));
         assertEquals(0, SoulLogic.rewriteSleepTicks(0));
         assertEquals(0, SoulLogic.rewriteSleepTicks(-5));
-        assertEquals(100, SoulLogic.rewrittenSleepRemaining(50, 150));
-        assertEquals(0, SoulLogic.rewrittenSleepRemaining(150, 150));
-        // Gate: Rewrite used + window open + host really sleeping.
-        assertTrue(SoulLogic.canTakeoverAfterRewrite(
-                SoulLogic.Phase.POSSESS, true, 50, 150, true));
-        assertFalse(SoulLogic.canTakeoverAfterRewrite(
-                SoulLogic.Phase.POSSESS, false, 50, 150, true)); // natural sleep
-        assertFalse(SoulLogic.canTakeoverAfterRewrite(
-                SoulLogic.Phase.POSSESS, true, 150, 150, true)); // expired
-        assertFalse(SoulLogic.canTakeoverAfterRewrite(
-                SoulLogic.Phase.POSSESS, true, 50, 150, false)); // not sleeping
-        assertFalse(SoulLogic.canTakeoverAfterRewrite(
-                SoulLogic.Phase.NONE, true, 50, 150, true));
-        assertFalse(SoulLogic.canTakeoverAfterRewrite(
-                SoulLogic.Phase.TAKEOVER, true, 50, 150, true));
+        // Gate: possessing + host under SLEEP effect, nothing else.
+        assertTrue(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, true));
+        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, false));
+        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
+        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.TAKEOVER, true));
     }
     @Test void convertOnlyOutsidePossession() {
         assertTrue(SoulLogic.canConvert(SoulLogic.Phase.NONE));

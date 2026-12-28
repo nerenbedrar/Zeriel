@@ -14,7 +14,6 @@ import io.github.manasmods.tensura.ability.SkillUtils;
 import io.github.manasmods.tensura.ability.skill.Skill;
 import io.github.manasmods.tensura.ability.subclass.ICloning;
 import io.github.manasmods.tensura.damage.TensuraDamageTypes;
-import io.github.manasmods.tensura.effect.debuff.SleepEffect;
 import io.github.manasmods.tensura.entity.human.CloneEntity;
 import io.github.manasmods.tensura.registry.effect.TensuraMobEffects;
 import io.github.manasmods.tensura.registry.skill.ResistanceSkills;
@@ -63,12 +62,12 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.2, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.3, implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
  * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
  * Rewrite never returns the soul to a clone body: the wielder stays inside
- * the host in Sleep Mode. Possess leaves NO body behind: the wielder's own
+ * the host under the SLEEP effect. Possess leaves NO body behind: the wielder's own
  * form is hidden (invisible, intangible, invulnerable, model and hand not
  * rendered client-side) and the client camera entity is the host mob, so
  * the view is the mob's perspective with no free look; detach restores the
@@ -80,7 +79,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * bar text each time; neutral is a real third state (normal AI, no
  * implanted target clearing or retargeting). Earlier design kept:
  * no_possession ignored completely, host AI keeps acting undetectable,
- * Rewrite Sleep Mode gates Takeover, Takeover inherits ALL stats/skills
+ * Rewrite SLEEP effect gates Takeover (not Sleep Mode), Takeover inherits ALL stats/skills
  * uncapped and loses them on death/detach except Purifying Touch grants,
  * holy repeat only after wings/horns/halo, conversion only via Convert.
  *
@@ -101,8 +100,6 @@ public final class SoulManager {
         boolean hostWasNoAi;
         boolean hostWasInvulnerable;
         boolean hostWasInvisible;
-        boolean rewrittenSleep;
-        long rewrittenSleepUntilTick;
         long purifyingCooldownUntil;
         double convertAmount = -1; // selected Convert amount; -1 = config default
         final List<ManasSkill> copiedSkills = new ArrayList<>();
@@ -270,8 +267,6 @@ public final class SoulManager {
         s.originDim = player.level().dimension();
         s.phase = SoulLogic.Phase.POSSESS;
         s.hostId = target.getUUID();
-        s.rewrittenSleep = false;
-        s.rewrittenSleepUntilTick = 0;
         player.setInvisible(true);
         player.noPhysics = true;
         player.setInvulnerable(true);
@@ -299,18 +294,15 @@ public final class SoulManager {
             return false;
         }
         int ticks = SoulLogic.rewriteSleepTicks(SoulConfig.REWRITE_SLEEP_SECONDS.get());
-        // Real Sleep Mode, not just the effect (Santiago, 2026-12-28:
-        // "takeover doesn't recognize the sleep effect it inflicts as
-        // sleep mode"). sleepModeTime is a tick counter Tensura clears
-        // to -1 when the host's magicules are full, so the tick handler
-        // re-asserts it for the whole Rewrite window.
-        applyRewrittenSleep(host, ticks);
+        // Santiago clarification (2026-12-28): Takeover needs the host
+        // sleeping under the SLEEP effect, NOT Tensura Sleep Mode.
+        // Rewrite gives that effect; sleepModeTime is never touched.
+        applyRewriteSleepEffect(host, ticks);
         if (host instanceof Mob mob) mob.setTarget(null);
-        s.rewrittenSleep = true;
-        s.rewrittenSleepUntilTick = tick + ticks;
-        // Rewrite must NOT return the soul anywhere (Santiago real-client
-        // test: it returned him to a clone body). Stay possessing: phase,
-        // hidden form, host anchor and mob camera all re-asserted here.
+        // Rewrite must NOT expel/return the soul anywhere (Santiago:
+        // "upon using rewrite you do not get expelled of the body").
+        // Stay possessing: phase, hidden form, host anchor and mob
+        // camera all re-asserted here.
         s.phase = SoulLogic.Phase.POSSESS;
         player.setInvisible(true);
         player.noPhysics = true;
@@ -322,45 +314,28 @@ public final class SoulManager {
     }
 
     /**
-     * Put the host into Tensura's real Sleep Mode for the given ticks:
-     * IExistence.sleepModeTime (ticks) plus the SLEEP effect. Public so
-     * GameTests and the Mas Tensura port exercise the same entry point.
+     * Give/refresh the host's SLEEP effect for the given ticks. This is
+     * the whole Rewrite sleep state: Tensura Sleep Mode (sleepModeTime)
+     * is deliberately not set. Public so GameTests and the Mas Tensura
+     * port exercise the same entry point.
      */
-    public static void applyRewrittenSleep(LivingEntity host, int ticks) {
+    public static void applyRewriteSleepEffect(LivingEntity host, int ticks) {
         if (host == null || ticks <= 0) return;
-        IExistence ex = existence(host);
-        if (ex != null) {
-            ex.setSleepModeTime(ticks);
-            ex.markDirty();
-        }
-        if (!host.hasEffect(TensuraMobEffects.SLEEP)) {
+        var current = host.getEffect(TensuraMobEffects.SLEEP);
+        if (current == null || current.getDuration() < ticks) {
             host.addEffect(new MobEffectInstance(
                     TensuraMobEffects.SLEEP, ticks, 0, false, true));
         }
     }
 
-    /** Host is in real Sleep Mode / forced sleep by Tensura's own checks. */
-    public static boolean hostInSleepMode(LivingEntity host) {
-        if (host == null) return false;
-        try {
-            if (SleepEffect.isForcedSleeping(host)) return true;
-        } catch (Throwable ignored) {}
-        IExistence ex = existence(host);
-        return host.hasEffect(TensuraMobEffects.SLEEP)
-                || (ex != null && ex.getSleepModeTime() > 0);
+    /** Host is sleeping: active SLEEP effect (not Sleep Mode). */
+    public static boolean hostHasSleepEffect(LivingEntity host) {
+        return host != null && host.hasEffect(TensuraMobEffects.SLEEP);
     }
 
-    /** Consume the rewritten sleep once Takeover starts driving the body. */
-    private static void clearRewrittenSleep(LivingEntity host, State s) {
-        s.rewrittenSleep = false;
-        s.rewrittenSleepUntilTick = 0;
-        if (host == null) return;
-        host.removeEffect(TensuraMobEffects.SLEEP);
-        IExistence ex = existence(host);
-        if (ex != null) {
-            ex.setSleepModeTime(-1); // Tensura's "not in Sleep Mode" sentinel
-            ex.markDirty();
-        }
+    /** Consume the SLEEP effect once Takeover starts driving the body. */
+    private static void clearRewriteSleepEffect(LivingEntity host) {
+        if (host != null) host.removeEffect(TensuraMobEffects.SLEEP);
     }
 
     private static boolean toggleTakeover(ServerPlayer player) {
@@ -380,20 +355,14 @@ public final class SoulManager {
             return true;
         }
         LivingEntity host = host(player);
-        // Re-assert real Sleep Mode first: Tensura may have cleared
-        // sleepModeTime (full magicules) or damage may have stripped the
-        // amplifier-0 SLEEP effect since Rewrite / the last tick.
-        long remaining = SoulLogic.rewrittenSleepRemaining(tick, s.rewrittenSleepUntilTick);
-        if (s.rewrittenSleep && host != null && remaining > 0) {
-            applyRewrittenSleep(host, (int) Math.min(remaining, Integer.MAX_VALUE));
-        }
-        if (!SoulLogic.canTakeoverAfterRewrite(s.phase, s.rewrittenSleep,
-                tick, s.rewrittenSleepUntilTick, hostInSleepMode(host))) {
+        // Gate is the active SLEEP effect only (Santiago, 2026-12-28):
+        // no Sleep Mode / sleepModeTime recognition, no Rewrite window.
+        if (!SoulLogic.canTakeover(s.phase, hostHasSleepEffect(host))) {
             msg(player, "tensura_soul_commander.message.takeover_needs_sleep");
             return false;
         }
         s.phase = SoulLogic.Phase.TAKEOVER;
-        clearRewrittenSleep(host, s); // gate consumed; Rewrite again to re-enter
+        clearRewriteSleepEffect(host); // effect consumed; sleep again to re-enter
         s.hostWasNoAi = host instanceof Mob mob && mob.isNoAi();
         s.hostWasInvulnerable = host.isInvulnerable();
         s.hostWasInvisible = host.isInvisible();
@@ -650,8 +619,6 @@ public final class SoulManager {
         restoreHostControl(host, s);
         s.phase = SoulLogic.Phase.NONE;
         s.hostId = null;
-        s.rewrittenSleep = false;
-        s.rewrittenSleepUntilTick = 0;
         syncPossessCamera(player, null);
         player.setInvisible(false);
         player.noPhysics = false;
@@ -711,21 +678,6 @@ public final class SoulManager {
                 return;
             }
             if (s.phase == SoulLogic.Phase.POSSESS) {
-                // Keep Rewrite's real Sleep Mode alive for its window:
-                // Tensura clears sleepModeTime at full magicules and
-                // damage strips the SLEEP effect, either of which made
-                // Takeover refuse a host Rewrite had put to sleep.
-                if (s.rewrittenSleep) {
-                    long remaining = SoulLogic.rewrittenSleepRemaining(
-                            tick, s.rewrittenSleepUntilTick);
-                    if (remaining <= 0) {
-                        s.rewrittenSleep = false;
-                        s.rewrittenSleepUntilTick = 0;
-                    } else if (!hostInSleepMode(host)) {
-                        applyRewrittenSleep(host,
-                                (int) Math.min(remaining, Integer.MAX_VALUE));
-                    }
-                }
                 // Soul anchored inside host; camera follows host. Host AI acts.
                 player.teleportTo(host.getX(), host.getY(), host.getZ());
                 player.setYRot(host.getYRot());

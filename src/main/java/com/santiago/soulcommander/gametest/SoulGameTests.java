@@ -3,7 +3,6 @@ package com.santiago.soulcommander.gametest;
 import com.santiago.soulcommander.SoulCommanderMod;
 import com.santiago.soulcommander.core.SoulLogic;
 import com.santiago.soulcommander.server.SoulManager;
-import io.github.manasmods.tensura.effect.debuff.SleepEffect;
 import io.github.manasmods.tensura.registry.effect.TensuraMobEffects;
 import io.github.manasmods.tensura.storage.TensuraStorages;
 import net.minecraft.core.BlockPos;
@@ -101,36 +100,45 @@ public class SoulGameTests {
     }
 
     /**
-     * Regression (Santiago, 2026-12-28): Rewrite put the host to sleep but
-     * Takeover did not recognise it as Sleep Mode. sleepModeTime is ticks
-     * (Tensura clears it to -1 at full magicules), so Rewrite must set the
-     * real state in ticks and re-asserting it after Tensura clears it must
-     * restore recognition by Tensura's own isForcedSleeping check.
+     * Santiago clarification (2026-12-28): Takeover needs the host
+     * sleeping under the SLEEP effect, NOT Sleep Mode. Sleep Mode alone
+     * (sleepModeTime set, no effect) must not open the gate; Rewrite's
+     * SLEEP effect must, without touching sleepModeTime.
      */
     @GameTest(template = "empty")
-    public static void rewriteSleepModeRecognized(GameTestHelper helper) {
+    public static void rewriteSleepEffectRecognized(GameTestHelper helper) {
         Skeleton host = helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1));
         helper.runAfterDelay(2, () -> {
-            int ticks = SoulLogic.rewriteSleepTicks(60);
-            SoulManager.applyRewrittenSleep(host, ticks);
             var ex = TensuraStorages.getExistenceFrom(host);
-            int sleepModeTime = ex != null ? ex.getSleepModeTime() : -999;
-            if (sleepModeTime <= 60 || !SleepEffect.isForcedSleeping(host)
-                    || !SoulManager.hostInSleepMode(host)
-                    || !SoulLogic.canTakeoverAfterRewrite(SoulLogic.Phase.POSSESS,
-                            true, 0, ticks, SoulManager.hostInSleepMode(host))) {
-                helper.fail("Rewrite sleep not recognised: sleepModeTime="
-                        + sleepModeTime + " forced=" + SleepEffect.isForcedSleeping(host));
+            // Sleep Mode alone does not count.
+            if (ex != null) ex.setSleepModeTime(1200);
+            host.removeEffect(TensuraMobEffects.SLEEP);
+            if (SoulManager.hostHasSleepEffect(host)
+                    || SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
+                            SoulManager.hostHasSleepEffect(host))) {
+                helper.fail("Sleep Mode without SLEEP effect opened Takeover gate");
                 return;
             }
-            // Simulate Tensura clearing Sleep Mode (full magicules) and
-            // damage stripping the effect, then the tick re-assert.
+            // Rewrite effect counts, sleepModeTime untouched (-1 sentinel).
             if (ex != null) ex.setSleepModeTime(-1);
+            int ticks = SoulLogic.rewriteSleepTicks(60);
+            SoulManager.applyRewriteSleepEffect(host, ticks);
+            int sleepModeTime = ex != null ? ex.getSleepModeTime() : -999;
+            if (!host.hasEffect(TensuraMobEffects.SLEEP)
+                    || !SoulManager.hostHasSleepEffect(host)
+                    || !SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
+                            SoulManager.hostHasSleepEffect(host))
+                    || sleepModeTime != -1) {
+                helper.fail("Rewrite SLEEP effect not recognised: effect="
+                        + host.hasEffect(TensuraMobEffects.SLEEP)
+                        + " sleepModeTime=" + sleepModeTime);
+                return;
+            }
+            // Effect gone (expired/stripped): gate closes again.
             host.removeEffect(TensuraMobEffects.SLEEP);
-            SoulManager.applyRewrittenSleep(host, ticks);
-            if (!SoulManager.hostInSleepMode(host)
-                    || !SleepEffect.isForcedSleeping(host)) {
-                helper.fail("Re-asserted Rewrite sleep not recognised");
+            if (SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
+                    SoulManager.hostHasSleepEffect(host))) {
+                helper.fail("Takeover gate stayed open without SLEEP effect");
                 return;
             }
             helper.succeed();
