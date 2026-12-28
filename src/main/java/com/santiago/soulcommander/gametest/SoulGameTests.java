@@ -219,4 +219,59 @@ public class SoulGameTests {
             helper.succeed();
         });
     }
+
+    /**
+     * Santiago clarified design (1.6.4 test): Takeover gives a physical
+     * body with all stats/skills and eliminates the original mob; only
+     * condition is the SLEEP effect, regardless of target. Consume must
+     * discard the host, land stats/skills/equipment on the driver, and
+     * exit cleanup must restore the driver.
+     */
+    @GameTest(template = "empty")
+    public static void takeoverConsumesHost(GameTestHelper helper) {
+        Zombie host = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 1));
+        Skeleton driver = helper.spawn(EntityType.SKELETON, new BlockPos(2, 2, 1));
+        helper.runAfterDelay(2, () -> {
+            host.getAttribute(Attributes.MAX_HEALTH).setBaseValue(150.0);
+            host.setHealth(90.0f);
+            host.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(42.0);
+            host.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            var skill = io.github.manasmods.tensura.registry.skill.ResistanceSkills
+                    .PHYSICAL_ATTACK_RESISTANCE.get();
+            io.github.manasmods.tensura.ability.SkillHelper.learnSkill(host, skill);
+            SoulManager.applyRewriteSleepEffect(host, 1200);
+            double driverOrigHealth = driver.getMaxHealth();
+            var copiedSkills = new java.util.ArrayList<io.github.manasmods.manascore.skill.api.ManasSkill>();
+            var copiedEffects = new java.util.ArrayList<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>>();
+            int applied = SoulManager.consumeTakeoverBody(driver, host, copiedSkills, copiedEffects);
+            boolean ok = applied > 0
+                    && host.isRemoved()
+                    && Math.abs(driver.getMaxHealth() - 150.0) < 0.01
+                    && Math.abs(driver.getHealth() - 90.0) < 2.0
+                    && Math.abs(driver.getAttributeValue(Attributes.ATTACK_DAMAGE) - 42.0) < 0.01
+                    && driver.getMainHandItem().is(net.minecraft.world.item.Items.DIAMOND_SWORD)
+                    && io.github.manasmods.tensura.ability.SkillUtils.hasSkill(driver, skill)
+                    && copiedSkills.contains(skill)
+                    && !driver.hasEffect(TensuraMobEffects.SLEEP);
+            if (!ok) {
+                helper.fail("Takeover consume failed: applied=" + applied
+                        + " hostRemoved=" + host.isRemoved()
+                        + " maxHealth=" + driver.getMaxHealth()
+                        + " health=" + driver.getHealth()
+                        + " attack=" + driver.getAttributeValue(Attributes.ATTACK_DAMAGE)
+                        + " hand=" + driver.getMainHandItem()
+                        + " skill=" + io.github.manasmods.tensura.ability.SkillUtils.hasSkill(driver, skill)
+                        + " copied=" + copiedSkills.size());
+                return;
+            }
+            SoulManager.removeTakeoverStats(driver);
+            if (Math.abs(driver.getMaxHealth() - driverOrigHealth) > 0.01) {
+                helper.fail("Takeover exit did not restore driver maxHealth="
+                        + driver.getMaxHealth());
+                return;
+            }
+            helper.succeed();
+        });
+    }
 }
