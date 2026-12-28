@@ -52,10 +52,24 @@ class SoulLogicTest {
         assertEquals(50000.0, SoulLogic.conversionAmount(50000, 1000000));
     }
     @Test void convertAmountWheel() {
+        // Scaling ladder (Santiago, 2026-12-28): 1,000 steps to 10,000,
+        // then 10,000 steps to 100,000, then 100,000 steps, etc.
+        assertEquals(2000.0, SoulLogic.adjustConvertAmount(1000, 1, 1000));
         assertEquals(10000.0, SoulLogic.adjustConvertAmount(1000, 9, 1000));
-        assertEquals(100000.0, SoulLogic.adjustConvertAmount(10000, 90, 1000));
+        assertEquals(20000.0, SoulLogic.adjustConvertAmount(10000, 1, 1000));
+        assertEquals(100000.0, SoulLogic.adjustConvertAmount(10000, 9, 1000));
+        assertEquals(200000.0, SoulLogic.adjustConvertAmount(100000, 1, 1000));
+        assertEquals(1000000.0, SoulLogic.adjustConvertAmount(1000, 27, 1000));
+        // Down retraces the ladder symmetrically.
+        assertEquals(9000.0, SoulLogic.adjustConvertAmount(10000, -1, 1000));
+        assertEquals(10000.0, SoulLogic.adjustConvertAmount(20000, -1, 1000));
+        assertEquals(90000.0, SoulLogic.adjustConvertAmount(100000, -1, 1000));
+        assertEquals(100000.0, SoulLogic.adjustConvertAmount(200000, -1, 1000));
+        assertEquals(1000.0, SoulLogic.adjustConvertAmount(1000000, -27, 1000));
+        // Minimum 1,000, no maximum, invalid current starts at minimum.
         assertEquals(1000.0, SoulLogic.adjustConvertAmount(1000, -5, 1000));
         assertEquals(2000.0, SoulLogic.adjustConvertAmount(0, 1, 1000));
+        assertEquals(1000.0, SoulLogic.adjustConvertAmount(500, 0, 1000));
     }
     @Test void magnetOnlyWeaker() {
         assertTrue(SoulLogic.magnetCanStrip(100000, 50000));

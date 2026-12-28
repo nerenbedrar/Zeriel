@@ -68,7 +68,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.4, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.5, implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
  * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
@@ -776,7 +776,8 @@ public final class SoulManager {
      * Activate converts the selected amount (default 1,000, no maximum,
      * stops when the source pool runs out) of aura into magicules; sneak +
      * activate inverts direction (magicules into aura); shift + hold skill
-     * key + mouse wheel changes the selected amount in 1,000 steps (client
+     * key + mouse wheel changes the selected amount in scaling steps
+     * (1,000s to 10,000, then 10,000s to 100,000, then 100,000s; client
      * packet, see onConvertAmountWheel). Blocked while possessing/in
      * takeover, with clear feedback.
      */

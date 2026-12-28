@@ -42,7 +42,7 @@ public final class SoulConfig {
                 .defineInRange("angelicEpThreshold", 40000.0, 0.0, 1.0e9);
         PURIFY_AURA_RATIO = b.comment("Aura (holy power) gained per EP of a purified Majin")
                 .defineInRange("purifyAuraRatio", 0.5, 0.0, 100.0);
-        CONVERSION_DEFAULT_AMOUNT = b.comment("Default aura<->magicules amount per Convert activation (1:1, Santiago 2026-12-28: 1000). Shift+hold skill+mouse wheel changes the selected amount in 1000 steps with no maximum; conversion stops only when the source pool runs out. Only through Convert mode, never passive, never while possessing/in takeover")
+        CONVERSION_DEFAULT_AMOUNT = b.comment("Default aura<->magicules amount per Convert activation (1:1, Santiago 2026-12-28: 1000). Shift+hold skill+mouse wheel changes the selected amount in scaling steps (1000s to 10000, then 10000s to 100000, then 100000s, etc.) with no maximum; conversion stops only when the source pool runs out. Only through Convert mode, never passive, never while possessing/in takeover")
                 .defineInRange("conversionDefaultAmount", 1000.0, 1.0, 1.0e9);
         MAGNET_RADIUS = b.defineInRange("magnetRadius", 16, 1, 64);
         MAGNET_DRAIN_PER_SECOND = b.comment("Aura/magicules stripped per second from each weaker being in radius")

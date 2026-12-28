@@ -111,14 +111,39 @@ public final class SoulLogic {
     }
 
     /**
-     * Convert amount selection (Santiago, 2026-12-28): default 1,000, each
-     * shift+hold-skill+wheel notch moves it by 1,000 (1,000 -> 10,000 ->
-     * more), minimum 1,000 and no maximum: conversion stops only when the
-     * source pool (aura or magicules) runs out.
+     * Convert amount selection (Santiago, 2026-12-28): default 1,000, and
+     * each shift+hold-skill+wheel notch moves it by the step for its
+     * current magnitude: 1,000 steps up to 10,000, then 10,000 steps up to
+     * 100,000, then 100,000 steps, and so on. Scrolling down retraces the
+     * same ladder (100,000 -> 90,000 by 10,000; 10,000 -> 9,000 by 1,000).
+     * Minimum is the base step (1,000) and there is no maximum: conversion
+     * stops only when the source pool (aura or magicules) runs out.
      */
     public static double adjustConvertAmount(double current, int wheelSteps, double step) {
-        double base = current > 0 ? current : step;
-        return Math.max(step, base + wheelSteps * step);
+        double base = step > 0 ? step : 1000.0;
+        double amount = current > base ? current : base;
+        for (int i = 0; i < Math.abs(wheelSteps); i++) {
+            if (wheelSteps > 0) {
+                double increment = convertStepFor(amount, base);
+                amount = Math.min(Double.MAX_VALUE / 2, amount + increment);
+            } else {
+                // Just below a power of ten the ladder used the smaller
+                // step to get there, so measure magnitude from amount - 1
+                // base unit: 100,000 steps down by 10,000, not 100,000.
+                double decrement = convertStepFor(Math.max(base, amount - base), base);
+                amount = Math.max(base, amount - decrement);
+            }
+        }
+        return amount;
+    }
+
+    /** Step for an amount's magnitude: 1,000s below 10,000, 10,000s below 100,000, ... */
+    private static double convertStepFor(double amount, double base) {
+        double step = base;
+        while (amount >= step * 10 && step < Double.MAX_VALUE / 20) {
+            step *= 10;
+        }
+        return step;
     }
 
     /** Spiritron magnet only strips beings weaker than the wielder. */

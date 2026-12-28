@@ -19,7 +19,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import org.slf4j.Logger;
 
-/** Soul Commander (Santiago/Aquarius v0.3.4) integrated into Mas Tensura
+/** Soul Commander (Santiago/Aquarius v0.3.5) integrated into Mas Tensura
  * 1.6.4 as its own unique narutsaka_tensura:soul_commander. Not a separate
  * mod: es.narutsaka.tensura.Skills registers the skill declaratively and
  * NarutsakaTensura calls init() for config/effect/payloads/client/events. */
@@ -48,7 +48,7 @@ public class SoulCommanderMod {
             }
         }
         SoulManager.registerEvents();
-        LOGGER.info("Soul Commander v0.3.4 integrated: unique skill narutsaka_tensura:soul_commander");
+        LOGGER.info("Soul Commander v0.3.5 integrated: unique skill narutsaka_tensura:soul_commander");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

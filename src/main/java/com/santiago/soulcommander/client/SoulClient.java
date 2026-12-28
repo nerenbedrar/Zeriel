@@ -61,7 +61,9 @@ public final class SoulClient {
     /**
      * Convert A (Santiago, 2026-12-28): shift + hold the skill (ability slot)
      * key + mouse wheel changes the selected Convert amount instead of the
-     * hotbar slot. Sneak + Convert activation still inverts direction.
+     * hotbar slot, in scaling steps (1,000s to 10,000, then 10,000s to
+     * 100,000, then 100,000s; server applies the ladder). Sneak + Convert
+     * activation still inverts direction.
      * Limit: ManasCore exposes no client getter for the skill's current mode,
      * so the gesture works while holding any ability slot key; the server
      * only stores the amount and Convert uses it. The amount has no maximum.
