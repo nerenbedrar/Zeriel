@@ -108,6 +108,22 @@ class SoulLogicTest {
         assertFalse(SoulLogic.isPurifiable("HOLY", "tensura", false, false));
         assertFalse(SoulLogic.isPurifiable("DEFAULT", "tensura", false, false));
         assertFalse(SoulLogic.isPurifiable("MAJIN", "tensura", true, false));
-        assertFalse(SoulLogic.isPurifiable("MAJIN", "tensura", false, true));
+        // Spiritual form no longer blocks; original alignment counts
+        // (Luminous Valentine case: changed current alignment, Majin origin).
+        assertTrue(SoulLogic.isPurifiable("MAJIN", "tensura", false, true));
+        assertTrue(SoulLogic.isPurifiable("HOLY", "MAJIN", "tensura_neb", false, false));
+        assertTrue(SoulLogic.isPurifiable("HOLY", "CHAOS", "tensura_neb", false, true));
+        assertFalse(SoulLogic.isPurifiable("HOLY", "HOLY", "tensura_neb", false, false));
+        assertFalse(SoulLogic.isPurifiable("HOLY", "MAJIN", "minecraft", false, false));
+    }
+
+    @org.junit.jupiter.api.Test
+    void rewriteNeverExpels() {
+        org.junit.jupiter.api.Assertions.assertEquals(SoulLogic.Phase.POSSESS,
+                SoulLogic.phaseAfterRewrite(SoulLogic.Phase.POSSESS));
+        org.junit.jupiter.api.Assertions.assertEquals(SoulLogic.Phase.NONE,
+                SoulLogic.phaseAfterRewrite(SoulLogic.Phase.NONE));
+        org.junit.jupiter.api.Assertions.assertEquals(SoulLogic.Phase.TAKEOVER,
+                SoulLogic.phaseAfterRewrite(SoulLogic.Phase.TAKEOVER));
     }
 }

@@ -33,6 +33,26 @@ public final class SoulPayloads {
      * 2026-12-28, Convert A). Server validates the sender has Soul
      * Commander and clamps the step count; the amount itself has no maximum.
      */
+    /**
+     * Client -> server: RACE_ABILITY key (R by default) pressed. Angelic
+     * form grants the same innate creative flight daemon races toggle
+     * with that key (Tensura has_creative_flight race tag); the server
+     * toggles it only for angelic players whose race does not already
+     * provide it. Santiago, 2026-12-28.
+     */
+    public record ToggleAngelicFlight() implements CustomPacketPayload {
+        public static final Type<ToggleAngelicFlight> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(SoulCommanderMod.MODID,
+                        "toggle_angelic_flight"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ToggleAngelicFlight> CODEC =
+                StreamCodec.unit(new ToggleAngelicFlight());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public record ConvertAmount(int wheelSteps) implements CustomPacketPayload {
         public static final Type<ConvertAmount> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath(SoulCommanderMod.MODID, "convert_amount"));
@@ -47,18 +67,24 @@ public final class SoulPayloads {
     }
 
     /**
-     * Server -> client: while possessing (coexistence, not takeover), the
-     * client camera entity is the host mob, so the wielder sees from the
-     * mob's perspective and cannot look around freely; the player model is
-     * hidden. hostEntityId -1 / active false restores the player camera
-     * (detach, takeover, death, disconnect). Santiago, 2026-12-28.
+     * Server -> client: while possessing AND in takeover the client camera
+     * entity is the host mob and the player model/hand are hidden, so the
+     * visible body is the creature's. lockRotation=true only for
+     * coexistence Possess (no free look, rotation glued to the host);
+     * Takeover sends lockRotation=false because the wielder drives the
+     * body and looks freely from its perspective (Santiago client test
+     * 1.6.2, 2026-12-28: takeover must give the actual body, not expel).
+     * hostEntityId -1 / active false restores the player camera
+     * (detach, death, disconnect). Protocol "4".
      */
-    public record PossessCamera(int hostEntityId, boolean active) implements CustomPacketPayload {
+    public record PossessCamera(int hostEntityId, boolean active, boolean lockRotation)
+            implements CustomPacketPayload {
         public static final Type<PossessCamera> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath(SoulCommanderMod.MODID, "possess_camera"));
         public static final StreamCodec<RegistryFriendlyByteBuf, PossessCamera> CODEC =
                 StreamCodec.composite(ByteBufCodecs.VAR_INT, PossessCamera::hostEntityId,
-                        ByteBufCodecs.BOOL, PossessCamera::active, PossessCamera::new);
+                        ByteBufCodecs.BOOL, PossessCamera::active,
+                        ByteBufCodecs.BOOL, PossessCamera::lockRotation, PossessCamera::new);
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

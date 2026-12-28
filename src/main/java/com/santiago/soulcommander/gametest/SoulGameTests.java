@@ -8,6 +8,8 @@ import io.github.manasmods.tensura.storage.TensuraStorages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Skeleton;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import io.github.manasmods.manascore.skill.api.SkillAPI;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -139,6 +141,79 @@ public class SoulGameTests {
             if (SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
                     SoulManager.hostHasSleepEffect(host))) {
                 helper.fail("Takeover gate stayed open without SLEEP effect");
+                return;
+            }
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Santiago client test of joint 1.6.2 (2026-12-28): Takeover felt
+     * like expulsion and gave no body/stats. The stat inheritance must
+     * demonstrably land on the driver (permanent modifiers, uncapped,
+     * body health) and clean up completely on removal.
+     */
+    @GameTest(template = "empty")
+    public static void takeoverStatsAppliedAndRemoved(GameTestHelper helper) {
+        Zombie host = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 1));
+        Skeleton driver = helper.spawn(EntityType.SKELETON, new BlockPos(2, 2, 1));
+        helper.runAfterDelay(2, () -> {
+            host.getAttribute(Attributes.MAX_HEALTH).setBaseValue(123.0);
+            host.setHealth(77.0f);
+            host.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(31.0);
+            host.getAttribute(Attributes.ARMOR).setBaseValue(14.0);
+            double driverOrigHealth = driver.getMaxHealth();
+            double driverOrigAttack = driver.getAttributeValue(Attributes.ATTACK_DAMAGE);
+            int applied = SoulManager.applyTakeoverStats(driver, host);
+            boolean ok = applied > 0
+                    && Math.abs(driver.getMaxHealth() - 123.0) < 0.01
+                    && Math.abs(driver.getHealth() - 77.0) < 0.01
+                    && Math.abs(driver.getAttributeValue(Attributes.ATTACK_DAMAGE) - 31.0) < 0.01
+                    && Math.abs(driver.getAttributeValue(Attributes.ARMOR) - 14.0) < 0.01
+                    && driver.getAttribute(Attributes.MAX_HEALTH)
+                            .getModifier(net.minecraft.resources.ResourceLocation
+                                    .fromNamespaceAndPath("narutsaka_tensura",
+                                            "takeover/generic.max_health")) != null;
+            if (!ok) {
+                helper.fail("Takeover stats not applied: applied=" + applied
+                        + " maxHealth=" + driver.getMaxHealth()
+                        + " health=" + driver.getHealth()
+                        + " attack=" + driver.getAttributeValue(Attributes.ATTACK_DAMAGE)
+                        + " armor=" + driver.getAttributeValue(Attributes.ARMOR));
+                return;
+            }
+            SoulManager.removeTakeoverStats(driver);
+            if (Math.abs(driver.getMaxHealth() - driverOrigHealth) > 0.01
+                    || Math.abs(driver.getAttributeValue(Attributes.ATTACK_DAMAGE)
+                            - driverOrigAttack) > 0.01) {
+                helper.fail("Takeover stats not removed: maxHealth=" + driver.getMaxHealth()
+                        + " attack=" + driver.getAttributeValue(Attributes.ATTACK_DAMAGE));
+                return;
+            }
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Santiago absorbed Rimuru without gaining wings/halo/horns: the
+     * threshold must judge the body's EP (max/base), not leftover
+     * current EP, and the grant must persist on the entity.
+     */
+    @GameTest(template = "empty")
+    public static void angelicGrantFromBodyEp(GameTestHelper helper) {
+        Zombie majin = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 1));
+        helper.runAfterDelay(2, () -> {
+            var ex = TensuraStorages.getExistenceFrom(majin);
+            if (ex != null) ex.setEP(100.0); // spent current EP, boss-like
+            io.github.manasmods.tensura.util.EnergyHelper.setBaseMaxEP(majin, 60000.0);
+            double ep = SoulManager.purificationEp(majin);
+            if (ep <= 40000.0 || !SoulLogic.unlocksAngelicForm(ep, 40000.0)) {
+                helper.fail("Body EP not captured for angelic threshold: ep=" + ep);
+                return;
+            }
+            if (SoulManager.isAngelic(majin) || !SoulManager.grantAngelicForm(majin)
+                    || !SoulManager.isAngelic(majin) || SoulManager.grantAngelicForm(majin)) {
+                helper.fail("Angelic grant/persistence broken");
                 return;
             }
             helper.succeed();

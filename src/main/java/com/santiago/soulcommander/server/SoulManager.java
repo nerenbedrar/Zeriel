@@ -9,13 +9,17 @@ import io.github.manasmods.manascore.attribute.api.ManasCoreAttributes;
 import io.github.manasmods.manascore.skill.api.ManasSkill;
 import io.github.manasmods.manascore.skill.api.ManasSkillInstance;
 import io.github.manasmods.manascore.skill.api.SkillAPI;
+import io.github.manasmods.manascore.race.api.RaceAPI;
 import io.github.manasmods.tensura.ability.SkillHelper;
+import io.github.manasmods.tensura.data.TensuraRaceTags;
 import io.github.manasmods.tensura.ability.SkillUtils;
 import io.github.manasmods.tensura.ability.skill.Skill;
 import io.github.manasmods.tensura.ability.subclass.ICloning;
 import io.github.manasmods.tensura.damage.TensuraDamageTypes;
 import io.github.manasmods.tensura.entity.human.CloneEntity;
+import io.github.manasmods.tensura.registry.attribute.TensuraAttributes;
 import io.github.manasmods.tensura.registry.effect.TensuraMobEffects;
+import io.github.manasmods.tensura.util.EnergyHelper;
 import io.github.manasmods.tensura.registry.skill.ResistanceSkills;
 import io.github.manasmods.tensura.storage.Alignment;
 import io.github.manasmods.tensura.storage.TensuraStorages;
@@ -24,6 +28,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -36,6 +41,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -62,7 +68,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.3, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.4, implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
  * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
@@ -83,6 +89,27 @@ import java.util.concurrent.ConcurrentHashMap;
  * uncapped and loses them on death/detach except Purifying Touch grants,
  * holy repeat only after wings/horns/halo, conversion only via Convert.
  *
+ * v0.3.4 Takeover body fix (Santiago client test of joint 1.6.2:
+ * "takeover now recognizes but simply expels me, doesn't give me an
+ * actual body nor gives me the stats of said creature"): the old entry
+ * hid the host, showed the player and restored the player camera, which
+ * read as expulsion, and stats were transient modifiers with no explicit
+ * sync. Possession in Tensura: Reincarnated (API signatures / method
+ * refs / lang only, nothing copied) consumes the target body and copies
+ * it onto the player: copyStatsAndSkills, permanent attribute modifiers
+ * (AttributeHelper.addPermanentAttribute), temporary skills with mastery,
+ * max aura/magicule/base EP via EnergyHelper, race attribute modifiers,
+ * equipment/effects, health set from the body, spiritual form cleared.
+ * Takeover now mirrors that shape without consuming the host: host stays
+ * VISIBLE as the body (NoAi, invulnerable shell, damage forwarded to the
+ * driver), player stays hidden/intangible-looking with host camera and
+ * FREE look, player movement drives the host body each tick, ALL stats
+ * uncapped as permanent modifiers explicitly synced to clients, body
+ * EP/aura/magicule/SHP maxima+pools inherited and restored on exit,
+ * copied skills keep host mastery. Deliberate differences from
+ * Possession: no caps, host not consumed (step back/detach returns it),
+ * inventory/equipment not swapped, race not changed.
+ *
  * Safety contract: possession/takeover always exit cleanly (detach restores
  * camera/visibility/physics/host AI/stats/copied skills) on mode
  * re-activation, /soulcommander detach, host death/despawn, wielder
@@ -102,6 +129,11 @@ public final class SoulManager {
         boolean hostWasInvisible;
         long purifyingCooldownUntil;
         double convertAmount = -1; // selected Convert amount; -1 = config default
+        // Wielder pools saved on Takeover entry, restored on every exit.
+        int hostMissingTicks;
+        boolean poolsSaved;
+        double origBaseMaxEp, origMaxAura, origMaxMagicule;
+        double origEp, origAura, origMagicule, origSpiritualHealth;
         final List<ManasSkill> copiedSkills = new ArrayList<>();
     }
 
@@ -124,7 +156,42 @@ public final class SoulManager {
             Attributes.OXYGEN_BONUS, Attributes.SUBMERGED_MINING_SPEED,
             Attributes.MINING_EFFICIENCY, Attributes.SWEEPING_DAMAGE_RATIO,
             Attributes.ENTITY_INTERACTION_RANGE, Attributes.BLOCK_INTERACTION_RANGE,
-            Attributes.LUCK, ManasCoreAttributes.SWIM_SPEED_MULTIPLIER);
+            Attributes.LUCK, ManasCoreAttributes.SWIM_SPEED_MULTIPLIER,
+            // Tensura body stats (MAX_AURA/MAX_MAGICULE go through
+            // EnergyHelper maxima instead, like Possession).
+            TensuraAttributes.MAX_SPIRITUAL_HEALTH,
+            TensuraAttributes.SPIRITUAL_HEALTH_REGENERATION,
+            TensuraAttributes.AURA_REGENERATION_MULTIPLIER, TensuraAttributes.AURA_GAIN,
+            TensuraAttributes.MAGICULE_REGENERATION_MULTIPLIER, TensuraAttributes.MAGICULE_GAIN,
+            TensuraAttributes.ABILITY_MASTERY_GAIN, TensuraAttributes.ABILITY_LEARNING_GAIN,
+            TensuraAttributes.PRESENCE_CONCEALMENT, TensuraAttributes.PRESENCE_SENSE,
+            TensuraAttributes.PRESENCE_SENSE_RADIUS, TensuraAttributes.HEAT_SENSE_RADIUS,
+            TensuraAttributes.ANALYSIS_LEVEL, TensuraAttributes.ANALYSIS_DISTANCE,
+            TensuraAttributes.VIEW_ZOOM, TensuraAttributes.DARK_VISION,
+            TensuraAttributes.DODGE_STRENGTH, TensuraAttributes.DODGE_INVULNERABILITY,
+            TensuraAttributes.AUTO_MELEE_DODGE_CHANCE,
+            TensuraAttributes.AUTO_PROJECTILE_DODGE_CHANCE, TensuraAttributes.DODGE_NEGATE_CHANCE,
+            TensuraAttributes.CHANT_SPEED, TensuraAttributes.MAGIC_COST_MULTIPLIER,
+            TensuraAttributes.MULTILAYER_BARRIER, TensuraAttributes.WARP_SHOT,
+            TensuraAttributes.HEIGHT_MULTIPLIER, TensuraAttributes.WIDTH_MULTIPLIER,
+            TensuraAttributes.WATER_CAPACITY, TensuraAttributes.LAVA_CAPACITY,
+            TensuraAttributes.LAW_DEGRADATION, TensuraAttributes.RESISTANCE_DEGRADATION,
+            TensuraAttributes.PHYSICAL_RESIST_DEGRADATION, TensuraAttributes.PHYSICAL_BARRIER,
+            TensuraAttributes.MAGIC_INTERFERENCE, TensuraAttributes.MAGIC_RESISTANCE,
+            TensuraAttributes.MAGIC_BARRIER, TensuraAttributes.EARTH_BOOST,
+            TensuraAttributes.EARTH_RESISTANCE, TensuraAttributes.EARTH_RESIST_DEGRADATION,
+            TensuraAttributes.DARKNESS_BOOST, TensuraAttributes.DARKNESS_RESISTANCE,
+            TensuraAttributes.DARKNESS_RESIST_DEGRADATION, TensuraAttributes.FLAME_BOOST,
+            TensuraAttributes.FLAME_RESISTANCE, TensuraAttributes.FLAME_RESIST_DEGRADATION,
+            TensuraAttributes.LIGHT_BOOST, TensuraAttributes.LIGHT_RESISTANCE,
+            TensuraAttributes.LIGHT_RESIST_DEGRADATION, TensuraAttributes.SPACE_BOOST,
+            TensuraAttributes.SPACE_RESISTANCE, TensuraAttributes.SPACE_RESIST_DEGRADATION,
+            TensuraAttributes.WATER_BOOST, TensuraAttributes.WATER_RESISTANCE,
+            TensuraAttributes.WATER_RESIST_DEGRADATION, TensuraAttributes.WIND_BOOST,
+            TensuraAttributes.WIND_RESISTANCE, TensuraAttributes.WIND_RESIST_DEGRADATION,
+            TensuraAttributes.GRAVITY_BOOST, TensuraAttributes.GRAVITY_RESIST_DEGRADATION,
+            TensuraAttributes.LIGHTNING_BOOST, TensuraAttributes.LIGHTNING_RESIST_DEGRADATION,
+            TensuraAttributes.ILLUSION_BOOST, TensuraAttributes.SOUND_BOOST);
 
     private static ResourceLocation takeoverModifierId(Holder<Attribute> attribute) {
         return ResourceLocation.fromNamespaceAndPath(SoulCommanderMod.MODID,
@@ -138,8 +205,37 @@ public final class SoulManager {
                 && SkillUtils.hasSkill(entity, SoulCommanderMod.SOUL_COMMANDER.get());
     }
 
-    public static boolean isAngelic(ServerPlayer player) {
-        return player.getPersistentData().getBoolean("soul_commander_angelic");
+    public static boolean isAngelic(LivingEntity entity) {
+        return entity.getPersistentData().getBoolean("soul_commander_angelic");
+    }
+
+    /**
+     * Grant wings/horns/halo + holy passive permanently and sync the
+     * model change to every client. Returns true if newly granted.
+     */
+    public static boolean grantAngelicForm(LivingEntity entity) {
+        boolean already = isAngelic(entity);
+        entity.getPersistentData().putBoolean("soul_commander_angelic", true);
+        if (entity instanceof ServerPlayer player) syncWings(player);
+        return !already;
+    }
+
+    /**
+     * EP that counts for purification rewards, captured BEFORE the Majin
+     * is discarded: the greatest of current, max and base-max EP.
+     * Santiago absorbed Rimuru without gaining wings/halo/horns: current
+     * EP alone can sit far below the body's real EP after a boss fight
+     * spends energy, so the 40,000 threshold must judge the body's EP,
+     * not whatever current EP remained at the killing touch.
+     */
+    public static double purificationEp(LivingEntity majin) {
+        IExistence ex = existence(majin);
+        double ep = ex != null ? ex.getEP() : 0;
+        try {
+            ep = Math.max(ep, EnergyHelper.getMaxEP(majin));
+            ep = Math.max(ep, EnergyHelper.getBaseMaxEP(majin));
+        } catch (Throwable ignored) {}
+        return ep;
     }
 
     private static State state(ServerPlayer player) {
@@ -177,6 +273,21 @@ public final class SoulManager {
             };
         } catch (Throwable t) {
             SoulCommanderMod.LOGGER.error("Soul Commander mode {} failed for {}", mode, player.getName().getString(), t);
+            // Rewrite must never expel (Santiago, 1.6.2): a failure while
+            // rewriting re-asserts possession instead of detaching.
+            State s = state(player);
+            if (mode == SoulCommanderSkill.MODE_REWRITE
+                    && s.phase == SoulLogic.Phase.POSSESS) {
+                LivingEntity host = host(player);
+                if (host != null) {
+                    player.setInvisible(true);
+                    player.noPhysics = true;
+                    player.setInvulnerable(true);
+                    player.teleportTo(host.getX(), host.getY(), host.getZ());
+                    syncPossessCamera(player, host, true);
+                    return false;
+                }
+            }
             forceDetach(player, true);
             return false;
         }
@@ -218,10 +329,15 @@ public final class SoulManager {
         return e instanceof LivingEntity le && le.isAlive() ? le : null;
     }
 
-    /** Tell the client to use the host as camera entity (or restore own). */
-    private static void syncPossessCamera(ServerPlayer player, LivingEntity host) {
+    /**
+     * Tell the client to use the host as camera entity (or restore own).
+     * lockRotation=true for coexistence Possess; Takeover passes false so
+     * the wielder looks freely while driving the visible host body.
+     */
+    private static void syncPossessCamera(ServerPlayer player, LivingEntity host,
+                                          boolean lockRotation) {
         PacketDistributor.sendToPlayer(player, new SoulPayloads.PossessCamera(
-                host != null ? host.getId() : -1, host != null));
+                host != null ? host.getId() : -1, host != null, lockRotation));
     }
 
     private static boolean togglePossess(ServerPlayer player) {
@@ -271,7 +387,7 @@ public final class SoulManager {
         player.noPhysics = true;
         player.setInvulnerable(true);
         player.teleportTo(target.getX(), target.getY(), target.getZ());
-        syncPossessCamera(player, target);
+        syncPossessCamera(player, target, true);
         if (target instanceof Mob mob && mob.getTarget() == player) mob.setTarget(null);
         msg(player, "tensura_soul_commander.message.possessing", target.getDisplayName());
         return true;
@@ -303,12 +419,12 @@ public final class SoulManager {
         // "upon using rewrite you do not get expelled of the body").
         // Stay possessing: phase, hidden form, host anchor and mob
         // camera all re-asserted here.
-        s.phase = SoulLogic.Phase.POSSESS;
+        s.phase = SoulLogic.phaseAfterRewrite(s.phase);
         player.setInvisible(true);
         player.noPhysics = true;
         player.setInvulnerable(true);
         player.teleportTo(host.getX(), host.getY(), host.getZ());
-        syncPossessCamera(player, host);
+        syncPossessCamera(player, host, true);
         msg(player, "tensura_soul_commander.message.rewritten");
         return true;
     }
@@ -350,7 +466,8 @@ public final class SoulManager {
             player.setInvisible(true);
             player.noPhysics = true;
             player.setInvulnerable(true);
-            syncPossessCamera(player, host);
+            restoreTakeoverPools(player, s);
+            syncPossessCamera(player, host, true);
             msg(player, "tensura_soul_commander.message.takeover_end");
             return true;
         }
@@ -370,18 +487,27 @@ public final class SoulManager {
             mob.setNoAi(true);
             mob.setTarget(null);
         }
-        // Like Possession, you now drive the body directly: the host entity
-        // is hidden and anchored onto you while its stats (capped like
-        // Possession) and intrinsic skills are copied onto you.
+        // Actual body takeover (v0.3.4, Santiago 1.6.2 test): the HOST is
+        // the visible body and the player stays hidden inside it, camera
+        // in the host with free look; player movement drives the host
+        // each tick (tickPlayer). The host shell is invulnerable/NoAi and
+        // damage dealt to it is forwarded to the driver, whose health bar
+        // and stats ARE the body's (permanent synced modifiers, uncapped,
+        // plus body EP/aura/magicule/SHP pools), like Possession copies
+        // the consumed body onto the player.
         host.setInvulnerable(true);
-        host.setInvisible(true);
-        host.noPhysics = true;
-        player.setInvisible(false);
+        host.setInvisible(false);
+        host.noPhysics = false;
+        player.setInvisible(true);
         player.noPhysics = false;
         player.setInvulnerable(false);
         player.teleportTo(host.getX(), host.getY(), host.getZ());
-        syncPossessCamera(player, null); // driving the body: own camera again
+        player.setYRot(host.getYRot());
+        player.setYHeadRot(host.getYHeadRot());
+        player.setXRot(host.getXRot());
+        syncPossessCamera(player, host, false); // host camera, free look
         applyTakeoverStats(player, host);
+        applyTakeoverPools(player, host, s);
         copyIntrinsicSkills(player, host, s);
         msg(player, "tensura_soul_commander.message.takeover");
         return true;
@@ -396,37 +522,110 @@ public final class SoulManager {
     }
 
     /**
-     * Inherit ALL host body stats onto the wielder with no caps (Santiago,
-     * 2026-12-28; old Possession 1000 HP / 100 attack caps removed).
-     * Movement speed and jump still use Tensura's mob->player conversion so
-     * the body is drivable; every other attribute is the host's raw value.
-     * Health fraction is preserved. EP/aura/magicule pools stay the
-     * wielder's. Removed on every exit, including death.
+     * Inherit ALL host body stats onto the driver with no caps (Santiago,
+     * 2026-12-28; Possession's 1000 HP / 100 attack caps deliberately not
+     * used). Movement speed and jump still use Tensura's mob->player
+     * conversion so the body is drivable; every other attribute is the
+     * host's raw value. Modifiers are PERMANENT (like Possession's
+     * AttributeHelper.addPermanentAttribute) and explicitly synced to
+     * clients, after Santiago's 1.6.2 test where transient unsynced-feeling
+     * modifiers read as "doesn't give me the stats". Health becomes the
+     * body's current health. Returns how many stats were applied.
+     * Public so GameTests exercise the same entry point on mobs.
      */
-    private static void applyTakeoverStats(ServerPlayer player, LivingEntity host) {
-        double oldMax = player.getMaxHealth();
-        double health = player.getHealth();
+    public static int applyTakeoverStats(LivingEntity driver, LivingEntity host) {
+        int applied = 0;
         for (Holder<Attribute> attribute : TAKEOVER_ATTRIBUTES) {
+            double target;
             if (attribute == Attributes.MOVEMENT_SPEED) {
-                setTakeoverStat(player, attribute, ICloning.getConvertedMovementSpeed(
-                        attributeValue(host, attribute, 0.25), false));
+                target = ICloning.getConvertedMovementSpeed(
+                        attributeValue(host, attribute, 0.25), false);
             } else if (attribute == Attributes.JUMP_STRENGTH) {
-                setTakeoverStat(player, attribute, ICloning.getConvertedJumpStrength(
-                        attributeValue(host, attribute, 0.42), false));
+                target = ICloning.getConvertedJumpStrength(
+                        attributeValue(host, attribute, 0.42), false);
             } else if (attribute == Attributes.MAX_HEALTH) {
-                setTakeoverStat(player, attribute, SoulLogic.inheritedStat(host.getMaxHealth()));
+                target = SoulLogic.inheritedStat(host.getMaxHealth());
             } else {
                 AttributeInstance hostInstance = host.getAttribute(attribute);
-                if (hostInstance != null) {
-                    setTakeoverStat(player, attribute,
-                            SoulLogic.inheritedStat(hostInstance.getValue()));
-                }
+                if (hostInstance == null) continue;
+                target = SoulLogic.inheritedStat(hostInstance.getValue());
+            }
+            if (setTakeoverStat(driver, attribute, target)) applied++;
+        }
+        driver.refreshDimensions();
+        if (driver.isAlive()) {
+            driver.setHealth((float) Math.max(1.0,
+                    Math.min(host.getHealth(), driver.getMaxHealth())));
+        }
+        syncAttributes(driver);
+        return applied;
+    }
+
+    /** Push attribute values to the driver and everyone tracking them. */
+    private static void syncAttributes(LivingEntity driver) {
+        if (!(driver instanceof ServerPlayer player)) return;
+        List<AttributeInstance> instances = new ArrayList<>();
+        for (Holder<Attribute> attribute : TAKEOVER_ATTRIBUTES) {
+            AttributeInstance instance = player.getAttribute(attribute);
+            if (instance != null) instances.add(instance);
+        }
+        if (!instances.isEmpty()) {
+            var packet = new ClientboundUpdateAttributesPacket(player.getId(), instances);
+            player.connection.send(packet);
+            if (player.level() instanceof ServerLevel level) {
+                level.getChunkSource().broadcast(player, packet);
             }
         }
-        player.refreshDimensions();
-        if (player.isAlive()) {
-            player.setHealth((float) Math.max(1.0,
-                    SoulLogic.mappedHealth(health, oldMax, player.getMaxHealth())));
+    }
+
+    /**
+     * Inherit the body's energy pools like Possession (max aura/magicule/
+     * base EP via EnergyHelper, current EP/aura/magicule/SHP from the
+     * body); the wielder's own pools are saved and restored on exit, so
+     * death/detach loses the body's pools with its stats/skills.
+     */
+    private static void applyTakeoverPools(ServerPlayer player, LivingEntity host, State s) {
+        IExistence self = existence(player);
+        IExistence body = existence(host);
+        if (self == null || body == null) return;
+        try {
+            s.origBaseMaxEp = EnergyHelper.getBaseMaxEP(player);
+            s.origMaxAura = EnergyHelper.getMaxAura(player);
+            s.origMaxMagicule = EnergyHelper.getMaxMagicule(player);
+            s.origEp = self.getEP();
+            s.origAura = self.getAura();
+            s.origMagicule = self.getMagicule();
+            s.origSpiritualHealth = self.getSpiritualHealth();
+            s.poolsSaved = true;
+            EnergyHelper.setBaseMaxEP(player, EnergyHelper.getBaseMaxEP(host));
+            EnergyHelper.setMaxAura(player, EnergyHelper.getMaxAura(host));
+            EnergyHelper.setMaxMagicule(player, EnergyHelper.getMaxMagicule(host));
+            self.setEP(body.getEP());
+            self.setAura(body.getAura());
+            self.setMagicule(body.getMagicule());
+            self.setSpiritualHealth(body.getSpiritualHealth());
+            self.markDirty();
+        } catch (Throwable th) {
+            SoulCommanderMod.LOGGER.error("Could not inherit takeover pools", th);
+        }
+    }
+
+    private static void restoreTakeoverPools(ServerPlayer player, State s) {
+        if (!s.poolsSaved) return;
+        s.poolsSaved = false;
+        IExistence self = existence(player);
+        if (self == null) return;
+        try {
+            EnergyHelper.setBaseMaxEP(player, s.origBaseMaxEp);
+            EnergyHelper.setMaxAura(player, s.origMaxAura);
+            EnergyHelper.setMaxMagicule(player, s.origMaxMagicule);
+            self.setEP(s.origEp);
+            self.setAura(s.origAura);
+            self.setMagicule(s.origMagicule);
+            self.setSpiritualHealth(s.origSpiritualHealth);
+            self.markDirty();
+        } catch (Throwable th) {
+            SoulCommanderMod.LOGGER.error("Could not restore takeover pools", th);
         }
     }
 
@@ -436,31 +635,43 @@ public final class SoulManager {
         return instance != null ? instance.getValue() : fallback;
     }
 
-    private static void setTakeoverStat(ServerPlayer player, Holder<Attribute> attribute,
-                                        double targetValue) {
-        AttributeInstance instance = player.getAttribute(attribute);
-        if (instance == null) return;
+    private static boolean setTakeoverStat(LivingEntity driver, Holder<Attribute> attribute,
+                                           double targetValue) {
+        AttributeInstance instance = driver.getAttribute(attribute);
+        if (instance == null) return false;
         ResourceLocation id = takeoverModifierId(attribute);
         instance.removeModifier(id);
         double amount = targetValue - instance.getValue();
         if (Math.abs(amount) > 1.0e-9) {
-            instance.addTransientModifier(new AttributeModifier(
+            instance.addPermanentModifier(new AttributeModifier(
                     id, amount, AttributeModifier.Operation.ADD_VALUE));
         }
+        return true;
     }
 
-    private static void removeTakeoverStats(ServerPlayer player) {
-        double oldMax = player.getMaxHealth();
-        double health = player.getHealth();
+    /** Remove every takeover modifier; health fraction is preserved. */
+    public static void removeTakeoverStats(LivingEntity driver) {
+        double oldMax = driver.getMaxHealth();
+        double health = driver.getHealth();
         for (Holder<Attribute> attribute : TAKEOVER_ATTRIBUTES) {
-            AttributeInstance instance = player.getAttribute(attribute);
+            AttributeInstance instance = driver.getAttribute(attribute);
             if (instance != null) instance.removeModifier(takeoverModifierId(attribute));
         }
-        player.refreshDimensions();
-        if (player.isAlive() && health > 0) {
-            player.setHealth((float) Math.max(1.0,
-                    SoulLogic.mappedHealth(health, oldMax, player.getMaxHealth())));
+        driver.refreshDimensions();
+        if (driver.isAlive() && health > 0) {
+            driver.setHealth((float) Math.max(1.0,
+                    SoulLogic.mappedHealth(health, oldMax, driver.getMaxHealth())));
         }
+        syncAttributes(driver);
+    }
+
+    /** True while this entity is the visible body of a takeover. */
+    public static boolean isTakeoverBody(LivingEntity entity) {
+        for (Map.Entry<UUID, State> e : STATES.entrySet()) {
+            if (e.getValue().phase == SoulLogic.Phase.TAKEOVER
+                    && entity.getUUID().equals(e.getValue().hostId)) return true;
+        }
+        return false;
     }
 
     /**
@@ -490,7 +701,13 @@ public final class SoulManager {
                     || id.getPath().equals("possession_magic"))) continue;
             if (SkillUtils.hasSkill(player, skill)) continue;
             try {
-                if (SkillHelper.learnSkill(player, skill)) s.copiedSkills.add(skill);
+                if (SkillHelper.learnSkill(player, skill)) {
+                    s.copiedSkills.add(skill);
+                    // Body skills at the body's mastery, like Possession.
+                    double mastery = instance.getMastery();
+                    SkillAPI.getSkillsFrom(player).getSkill(skill)
+                            .ifPresent(copy -> copy.setMastery(mastery));
+                }
             } catch (Throwable t) {
                 SoulCommanderMod.LOGGER.error("Could not copy host intrinsic skill {}", id, t);
             }
@@ -615,11 +832,12 @@ public final class SoulManager {
         if (s.phase == SoulLogic.Phase.TAKEOVER) {
             removeTakeoverStats(player);
             removeCopiedSkills(player, s);
+            restoreTakeoverPools(player, s);
         }
         restoreHostControl(host, s);
         s.phase = SoulLogic.Phase.NONE;
         s.hostId = null;
-        syncPossessCamera(player, null);
+        syncPossessCamera(player, null, true);
         player.setInvisible(false);
         player.noPhysics = false;
         player.setInvulnerable(false);
@@ -642,7 +860,8 @@ public final class SoulManager {
             State s = state(player);
             try { removeTakeoverStats(player); } catch (Throwable ignored) {}
             try { removeCopiedSkills(player, s); } catch (Throwable ignored) {}
-            try { syncPossessCamera(player, null); } catch (Throwable ignored) {}
+            try { restoreTakeoverPools(player, s); } catch (Throwable ignored) {}
+            try { syncPossessCamera(player, null, true); } catch (Throwable ignored) {}
             s.phase = SoulLogic.Phase.NONE;
             s.hostId = null;
             player.setInvisible(false);
@@ -673,9 +892,26 @@ public final class SoulManager {
         if (s.phase != SoulLogic.Phase.NONE) {
             LivingEntity host = host(player);
             if (host == null || host.level() != player.level()) {
-                // Host died/despawned/changed dimension: soul returns safely.
-                forceDetach(player, true);
+                // Grace period: a transient lookup/dimension hiccup must
+                // not read as expulsion (Santiago Rewrite report, 1.6.2).
+                if (++s.hostMissingTicks > 20) {
+                    forceDetach(player, true);
+                }
                 return;
+            }
+            s.hostMissingTicks = 0;
+            // Periodic re-assert (1s): lost camera packet, cleared
+            // invisibility or framework side effects self-heal instead
+            // of leaving the wielder visibly expelled.
+            if (tick % 20 == 0) {
+                player.setInvisible(true);
+                if (s.phase == SoulLogic.Phase.POSSESS) {
+                    player.noPhysics = true;
+                    player.setInvulnerable(true);
+                    syncPossessCamera(player, host, true);
+                } else {
+                    syncPossessCamera(player, host, false);
+                }
             }
             if (s.phase == SoulLogic.Phase.POSSESS) {
                 // Soul anchored inside host; camera follows host. Host AI acts.
@@ -685,13 +921,22 @@ public final class SoulManager {
                 player.setXRot(host.getXRot());
                 player.setDeltaMovement(Vec3.ZERO);
                 player.fallDistance = 0;
-            } else { // TAKEOVER: host body driven by the wielder
-                host.teleportTo(player.getX(), player.getY(), player.getZ());
+            } else { // TAKEOVER: player movement drives the visible host body
+                Vec3 delta = player.position().subtract(host.position());
+                if (delta.lengthSqr() > 16.0) {
+                    host.teleportTo(player.getX(), player.getY(), player.getZ());
+                } else if (delta.lengthSqr() > 1.0e-8) {
+                    host.move(MoverType.SELF, delta);
+                }
                 host.setYRot(player.getYRot());
                 host.setYHeadRot(player.getYHeadRot());
                 host.setXRot(player.getXRot());
-                host.setDeltaMovement(Vec3.ZERO);
-                host.fallDistance = 0;
+                host.setDeltaMovement(delta);
+                host.fallDistance = player.fallDistance;
+                // Anchor the hidden driver in the body after collision.
+                if (host.position().distanceToSqr(player.position()) > 1.0e-6) {
+                    player.teleportTo(host.getX(), host.getY(), host.getZ());
+                }
             }
         }
         if (tick % 20 == 0) {
@@ -762,6 +1007,30 @@ public final class SoulManager {
 
     // ------------------------------------------------------------------ combat
 
+    /**
+     * Damage dealt to the visible takeover body lands on the driver,
+     * whose health/stats are the body's (the host shell is invulnerable
+     * so the body entity itself never dies under the wielder).
+     */
+    private static void onLivingDamagePre(LivingDamageEvent.Pre event) {
+        LivingEntity target = event.getEntity();
+        if (target instanceof ServerPlayer) return;
+        for (Map.Entry<UUID, State> e : STATES.entrySet()) {
+            State s = e.getValue();
+            if (s.phase != SoulLogic.Phase.TAKEOVER
+                    || !target.getUUID().equals(s.hostId)) continue;
+            if (target.level() instanceof ServerLevel level) {
+                ServerPlayer driver = level.getServer().getPlayerList().getPlayer(e.getKey());
+                if (driver != null && driver.isAlive()) {
+                    float amount = event.getNewDamage();
+                    event.setNewDamage(0);
+                    driver.hurt(event.getSource(), amount);
+                }
+            }
+            return;
+        }
+    }
+
     private static void onLivingDamagePost(LivingDamageEvent.Post event) {
         if (HOLY_GUARD.get()) return;
         LivingEntity target = event.getEntity();
@@ -769,10 +1038,28 @@ public final class SoulManager {
         if (!hasSoulCommander(player) || target == player) return;
         double dealt = event.getNewDamage();
         try {
-            // Purifying Touch: only if the physical hit actually connected
-            // (dealt > 0 after resistances/barriers/nullification).
-            if (dealt > 0 && player.hasEffect(SoulCommanderMod.PURIFYING_TOUCH)
-                    && isPhysicalMelee(event.getSource()) && isMajin(target)) {
+            // Purifying Touch: inevitable once a physical hit connects
+            // (dealt > 0 after resistances/barriers/nullification;
+            // barrier-ignoring skills help it connect). Named Demon
+            // Lords (Milim, Luminous Valentine, Rimuru) are purifiable
+            // by current/original Majin/Chaos alignment. Feedback
+            // distinguishes blocked (hit dealt 0: protection) from
+            // not-Majin, and the touch is NOT consumed either way.
+            if (player.hasEffect(SoulCommanderMod.PURIFYING_TOUCH)
+                    && isPhysicalMelee(event.getSource())) {
+                if (!isMajin(target)) {
+                    IExistence tex = existence(target);
+                    msg(player, "tensura_soul_commander.message.purify_not_majin",
+                            tex != null ? tex.getAlignment().name() : "?",
+                            tex != null && tex.getOriginalAlignment() != null
+                                    ? tex.getOriginalAlignment().name() : "?");
+                    return;
+                }
+                if (dealt <= 0) {
+                    msg(player, "tensura_soul_commander.message.purify_blocked",
+                            target.getDisplayName());
+                    return;
+                }
                 player.removeEffect(SoulCommanderMod.PURIFYING_TOUCH);
                 purify(player, target);
                 return;
@@ -817,14 +1104,14 @@ public final class SoulManager {
         var typeId = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
                 .getKey(entity.getType());
         return SoulLogic.isPurifiable(ex.getAlignment().name(),
+                ex.getOriginalAlignment() != null ? ex.getOriginalAlignment().name() : null,
                 typeId != null ? typeId.getNamespace() : "",
                 entity instanceof ServerPlayer, ex.isSpiritualForm());
     }
 
     private static void purify(ServerPlayer player, LivingEntity majin) {
         if (!isMajin(majin)) return; // never purify/grant from non-Majin/Chaos
-        IExistence majinEx = existence(majin);
-        double ep = majinEx != null ? majinEx.getEP() : 0;
+        double ep = purificationEp(majin); // before discard, body EP
         // Grant all skills the Majin had.
         List<ManasSkillInstance> skills = new ArrayList<>();
         try {
@@ -849,9 +1136,7 @@ public final class SoulManager {
             self.markDirty();
         }
         boolean angelic = SoulLogic.unlocksAngelicForm(ep, SoulConfig.ANGELIC_EP_THRESHOLD.get());
-        if (angelic && !isAngelic(player)) {
-            player.getPersistentData().putBoolean("soul_commander_angelic", true);
-            syncWings(player);
+        if (angelic && grantAngelicForm(player)) {
             msg(player, "tensura_soul_commander.message.angelic_form");
         }
         // No ego, mind, form or physical form remains: removed, no drops.
@@ -863,7 +1148,47 @@ public final class SoulManager {
         }
         SUGGESTIONS.remove(majin.getUUID());
         majin.discard();
-        msg(player, "tensura_soul_commander.message.purified", granted, (long) auraGain);
+        msg(player, "tensura_soul_commander.message.purified", granted, (long) auraGain, (long) ep);
+    }
+
+    /** Race already grants innate creative flight (daemon line etc.). */
+    public static boolean raceHasCreativeFlight(LivingEntity entity) {
+        try {
+            return RaceAPI.getRaceFrom(entity).getRace()
+                    .map(race -> race.is(TensuraRaceTags.HAS_CREATIVE_FLIGHT))
+                    .orElse(false);
+        } catch (Throwable th) {
+            return false;
+        }
+    }
+
+    /**
+     * Angelic innate flight, toggled with RACE_ABILITY (R) exactly like
+     * daemon races (Santiago, 2026-12-28): wings grant the flight, not
+     * just the model. Skipped when the player's race already provides
+     * creative flight (their own R toggle handles it, no double toggle),
+     * while possessing/in takeover, and in creative/spectator. Flight
+     * state persists in player data and is restored on login; death
+     * resets it (clone copies the angelic flag, not flight).
+     */
+    public static void toggleAngelicFlight(ServerPlayer player) {
+        if (!isAngelic(player) || raceHasCreativeFlight(player)) return;
+        if (state(player).phase != SoulLogic.Phase.NONE) return;
+        if (player.isCreative() || player.isSpectator()) return;
+        boolean enable = !player.getAbilities().mayfly;
+        setAngelicFlight(player, enable);
+        msg(player, enable
+                ? "tensura_soul_commander.message.flight_on"
+                : "tensura_soul_commander.message.flight_off");
+    }
+
+    public static void setAngelicFlight(ServerPlayer player, boolean enable) {
+        player.getAbilities().mayfly = enable;
+        player.getAbilities().flying = enable && player.getAbilities().flying;
+        if (!enable) player.getAbilities().flying = false;
+        player.onUpdateAbilities();
+        player.getPersistentData().putBoolean("soul_commander_flying", enable);
+        if (!enable) player.fallDistance = 0;
     }
 
     public static void syncWings(ServerPlayer player) {
@@ -895,6 +1220,14 @@ public final class SoulManager {
         }
     }
 
+    /** Wings/horns/halo are permanent: carry the flag across respawn clone. */
+    private static void onClone(PlayerEvent.Clone event) {
+        if (isAngelic(event.getOriginal())) {
+            event.getEntity().getPersistentData()
+                    .putBoolean("soul_commander_angelic", true);
+        }
+    }
+
     private static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) forceDetach(player, false);
     }
@@ -909,11 +1242,23 @@ public final class SoulManager {
 
     private static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            // Permanent takeover modifiers survive a crash; a fresh login
+            // is never mid-takeover, so strip any leftovers.
+            if (state(player).phase != SoulLogic.Phase.TAKEOVER) {
+                removeTakeoverStats(player);
+            }
             for (ServerPlayer online : player.server.getPlayerList().getPlayers()) {
                 PacketDistributor.sendToPlayer(player,
                         new SoulPayloads.WingsSync(online.getUUID(), isAngelic(online)));
             }
             syncWings(player);
+            if (isAngelic(player) && !raceHasCreativeFlight(player)
+                    && player.getPersistentData().getBoolean("soul_commander_flying")
+                    && !player.isCreative() && !player.isSpectator()) {
+                setAngelicFlight(player, true);
+                player.getAbilities().flying = true;
+                player.onUpdateAbilities();
+            }
         }
     }
 
@@ -958,10 +1303,12 @@ public final class SoulManager {
     public static void registerEvents() {
         var bus = NeoForge.EVENT_BUS;
         bus.addListener(SoulManager::onServerTick);
+        bus.addListener(SoulManager::onLivingDamagePre);
         bus.addListener(SoulManager::onLivingDamagePost);
         bus.addListener(SoulManager::onAttackEntity);
         bus.addListener(SoulManager::onChangeTarget);
         bus.addListener(SoulManager::onLivingDeath);
+        bus.addListener(SoulManager::onClone);
         bus.addListener(SoulManager::onRespawn);
         bus.addListener(SoulManager::onLogout);
         bus.addListener(SoulManager::onChangedDimension);

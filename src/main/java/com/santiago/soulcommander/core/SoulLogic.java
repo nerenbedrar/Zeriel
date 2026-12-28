@@ -19,6 +19,11 @@ public final class SoulLogic {
         };
     }
 
+    /** Rewrite never expels: possessing stays possessing (Santiago, 1.6.2). */
+    public static Phase phaseAfterRewrite(Phase phase) {
+        return phase == Phase.POSSESS ? Phase.POSSESS : phase;
+    }
+
     /** Angelic model change unlocks strictly above the EP threshold (Santiago: 40,000). */
     public static boolean unlocksAngelicForm(double majinEp, double threshold) {
         return majinEp > threshold;
@@ -63,8 +68,25 @@ public final class SoulLogic {
      */
     public static boolean isPurifiable(String alignment, String entityNamespace,
                                        boolean isPlayer, boolean spiritualForm) {
-        if (isPlayer || spiritualForm) return false;
-        if (!"MAJIN".equals(alignment) && !"CHAOS".equals(alignment)) return false;
+        return isPurifiable(alignment, null, entityNamespace, isPlayer, spiritualForm);
+    }
+
+    /**
+     * Majin/Chaos by current OR original alignment counts: named Demon
+     * Lords such as Luminous Valentine (tensura_neb:luminous_valentine,
+     * Santiago 2026-12-28: Purifying Touch did not work on her) can carry
+     * a changed current alignment (e.g. Holy) over a Majin/Chaos origin,
+     * and spiritual form no longer blocks purification. Vanilla-namespace
+     * creatures (Tensura marks skeletons MAJIN) and players never count.
+     * The physical-hit-connects rule still applies in SoulManager.
+     */
+    public static boolean isPurifiable(String alignment, String originalAlignment,
+                                       String entityNamespace,
+                                       boolean isPlayer, boolean spiritualForm) {
+        if (isPlayer) return false;
+        boolean majin = "MAJIN".equals(alignment) || "CHAOS".equals(alignment)
+                || "MAJIN".equals(originalAlignment) || "CHAOS".equals(originalAlignment);
+        if (!majin) return false;
         return !"minecraft".equals(entityNamespace);
     }
 

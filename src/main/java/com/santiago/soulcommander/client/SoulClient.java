@@ -43,8 +43,10 @@ public final class SoulClient {
     private SoulClient() {}
 
     private static final Set<UUID> ANGELIC = ConcurrentHashMap.newKeySet();
-    /** Host entity id while possessing (coexistence); -1 = own camera. */
+    /** Host entity id while possessing or in takeover; -1 = own camera. */
     private static volatile int possessHostId = -1;
+    /** True only in coexistence Possess; Takeover looks freely. */
+    private static volatile boolean possessLockRotation = true;
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(
             SoulCommanderMod.MODID, "textures/entity/angelic_form.png");
 
@@ -92,10 +94,13 @@ public final class SoulClient {
      * player model and first-person hand are not rendered. Limit: this is
      * vanilla camera-entity behaviour, so third-person (F5) still orbits
      * the host body and the host model itself is what you see there; the
-     * exact eye height is the host's. Takeover/detach restores own camera.
+     * exact eye height is the host's. Takeover keeps the host camera and
+     * hidden player model (the creature is the visible body) but unlocks
+     * rotation so the wielder drives it; detach restores own camera.
      */
     public static void onPossessCamera(SoulPayloads.PossessCamera payload) {
         possessHostId = payload.active() ? payload.hostEntityId() : -1;
+        possessLockRotation = payload.lockRotation();
         if (possessHostId < 0) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player != null && mc.getCameraEntity() != mc.player) {
@@ -104,24 +109,42 @@ public final class SoulClient {
         }
     }
 
+    private static boolean raceAbilityWasDown = false;
+
     private static void onClientTick(ClientTickEvent.Post event) {
+        // Angelic innate flight on the same RACE_ABILITY key (R) daemon
+        // races use; server decides (angelic + race has no flight).
+        Minecraft mc0 = Minecraft.getInstance();
+        if (mc0.player != null && mc0.screen == null) {
+            try {
+                boolean down = io.github.manasmods.tensura.client.TensuraKeybinds
+                        .RACE_ABILITY.isDown();
+                if (down && !raceAbilityWasDown) {
+                    PacketDistributor.sendToServer(new SoulPayloads.ToggleAngelicFlight());
+                }
+                raceAbilityWasDown = down;
+            } catch (Throwable ignored) {}
+        }
         if (possessHostId < 0) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         Entity host = mc.level.getEntity(possessHostId);
         if (host == null || !host.isAlive()) return;
         if (mc.getCameraEntity() != host) mc.setCameraEntity(host);
-        // No free look: keep the wielder's rotation glued to the host's.
-        mc.player.setYRot(host.getYRot());
-        mc.player.setYHeadRot(host.getYHeadRot());
-        mc.player.setXRot(host.getXRot());
+        if (possessLockRotation) {
+            // Possess coexistence: no free look, rotation glued to host.
+            mc.player.setYRot(host.getYRot());
+            mc.player.setYHeadRot(host.getYHeadRot());
+            mc.player.setXRot(host.getXRot());
+        }
+        // Takeover: rotation stays the wielder's (free look driving body).
         mc.player.setInvisible(true);
     }
 
     private static void onRenderPlayer(RenderPlayerEvent.Pre event) {
         if (possessHostId >= 0
                 && event.getEntity() == Minecraft.getInstance().player) {
-            event.setCanceled(true); // player model hidden while possessing
+            event.setCanceled(true); // player model hidden: host is the body
         }
     }
 
@@ -165,13 +188,27 @@ public final class SoulClient {
                                 0, side * -0.5f, side * (0.55f - f * 0.22f)));
             }
         }
-        // Horns.
-        root.addOrReplaceChild("horn_l",
-                CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 2, 6, 2),
-                PartPose.offsetAndRotation(-4, -30, 0, 0, 0, 0.35f));
-        root.addOrReplaceChild("horn_r",
-                CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 2, 6, 2),
-                PartPose.offsetAndRotation(2, -30, 0, 0, 0, -0.35f));
+        // Deer-like antlers (Santiago, 2026-12-28): a main beam sweeping
+        // up/out per side with branching tines, not plain horns.
+        for (int side = -1; side <= 1; side += 2) {
+            String s = side < 0 ? "l" : "r";
+            float bx = side < 0 ? -4 : 2;
+            root.addOrReplaceChild("antler_" + s + "_beam1",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 2, 7, 2),
+                    PartPose.offsetAndRotation(bx, -31, 0, 0, 0, side * -0.45f));
+            root.addOrReplaceChild("antler_" + s + "_beam2",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 1.5f, 6, 1.5f),
+                    PartPose.offsetAndRotation(bx + side * 3, -37, 0, 0, 0, side * -0.25f));
+            root.addOrReplaceChild("antler_" + s + "_tine1",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 1, 5, 1),
+                    PartPose.offsetAndRotation(bx + side * 1.5f, -35, 0, 0, 0, side * 0.35f));
+            root.addOrReplaceChild("antler_" + s + "_tine2",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 1, 4, 1),
+                    PartPose.offsetAndRotation(bx + side * 4, -40, 0, 0, 0, side * 0.2f));
+            root.addOrReplaceChild("antler_" + s + "_tine3",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 1, 4, 1),
+                    PartPose.offsetAndRotation(bx + side * 2.5f, -34, 1, 0.5f, 0, side * -0.6f));
+        }
         // Halo above the head.
         for (int i = 0; i < 8; i++) {
             double a = i * Math.PI / 4;
