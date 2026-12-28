@@ -200,8 +200,7 @@ public final class SoulManager {
     }
 
     public static boolean hasSoulCommander(LivingEntity entity) {
-        return SoulCommanderMod.SOUL_COMMANDER != null
-                && SoulCommanderMod.SOUL_COMMANDER.get() != null
+        return SoulCommanderMod.SOUL_COMMANDER.get() != null
                 && SkillUtils.hasSkill(entity, SoulCommanderMod.SOUL_COMMANDER.get());
     }
 
@@ -256,7 +255,8 @@ public final class SoulManager {
 
     // ------------------------------------------------------------------ modes
 
-    /** Returns true if the mode had an effect (cost gate refunds otherwise). */
+    /** Mas Tensura adaptation: true only when an effect happened, so the
+     *  common cost gate can refund magicules on no-effect presses. */
     public static boolean onSkillPressed(ServerPlayer player, int mode) {
         try {
             return switch (mode) {
@@ -362,7 +362,7 @@ public final class SoulManager {
         // EP-band thresholds (Santiago real-client test, 2026-12-28):
         // at/below 100% of wielder EP no health requirement; 100-125% EP
         // requires below 50% health; spiritual protection hardens both
-        // bands proportionally (below 50% EP free / 50-62.5% EP below 25% health).
+        // bands proportionally (40% free / 50% below 25% health).
         boolean spiritualProtected = hasSpiritualProtection(target);
         IExistence targetEx = existence(target);
         IExistence selfEx = existence(player);
@@ -694,7 +694,7 @@ public final class SoulManager {
         for (ManasSkillInstance instance : hostSkills) {
             ManasSkill skill = instance.getSkill();
             if (!(skill instanceof Skill)) continue;
-            if (SoulCommanderMod.SOUL_COMMANDER != null && skill == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
+            if (skill == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
             ResourceLocation id = skill.getRegistryName();
             if (id != null && id.getNamespace().equals("tensura")
                     && (id.getPath().equals("possession")
@@ -1121,7 +1121,7 @@ public final class SoulManager {
         }
         int granted = 0;
         for (ManasSkillInstance instance : skills) {
-            if (SoulCommanderMod.SOUL_COMMANDER != null && instance.getSkill() == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
+            if (instance.getSkill() == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
             try {
                 if (SkillHelper.learnSkill(player, instance.getSkill())) granted++;
             } catch (Throwable t) {

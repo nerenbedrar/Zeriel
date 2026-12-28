@@ -48,7 +48,7 @@ public class SoulCommanderMod {
             }
         }
         SoulManager.registerEvents();
-        LOGGER.info("Soul Commander integrated: unique skill narutsaka_tensura:soul_commander");
+        LOGGER.info("Soul Commander v0.3.4 integrated: unique skill narutsaka_tensura:soul_commander");
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
