@@ -1151,14 +1151,14 @@ public class Behaviors {
     /** Set1 Rayo (1.6.7, Izan): dano INFINITO fisico + espiritual a la vez,
         el MISMO a cada objetivo (no se reparte entre ellos): objetivo de
         delante (64 bloques) + TODO lo vivo en el area 50x50 alrededor
-        (XZ +-25, Y +-25), incluidos jefes/bosses y jugadores en creativo.
+        (XZ +-25, Y -10/+20), incluidos jefes/bosses y jugadores en creativo.
         Salta regeneracion infinita y demas regeneraciones/resurrecciones
         (apaga esos toggles y quita efectos), resistencias/anulaciones
         (bypass total), invulnerabilidad y creativo. Mientras el rayo cae
         y hasta morir, el enemigo no puede hacer dano (marca
         zeriel_silenced que Events usa para cancelar su dano saliente).
         Te da TODO el EP de cada muerto, sumado. Destruye el area 50x50
-        (XZ, Y -5..+10, sin bedrock/irrompibles, sin drops).
+        (XZ, Y -10..+20, sin bedrock/irrompibles, sin drops).
         Cooldown 33s, coste 0. */
     static final Set<UUID> zerielSilenced=Collections.synchronizedSet(new HashSet<>());
     static void zerielAttack(LivingEntity e,LivingEntity t){
@@ -1166,12 +1166,12 @@ public class Behaviors {
         // Victimas: principal + todo lo vivo cercano (sin ti, sin armor stands)
         LinkedHashSet<LivingEntity> victims=new LinkedHashSet<>();
         if(t!=null&&t.isAlive()&&t!=e) victims.add(t);
-        var box=e.getBoundingBox().inflate(25,25,25);
+        var box=e.getBoundingBox().inflate(25,20,25);
         for(LivingEntity v:e.level().getEntitiesOfClass(LivingEntity.class,box,
                 x->x!=e&&x.isAlive()
                     &&!(x instanceof net.minecraft.world.entity.decoration.ArmorStand)
                     &&Math.abs(x.getX()-e.getX())<=25&&Math.abs(x.getZ()-e.getZ())<=25
-                    &&Math.abs(x.getY()-e.getY())<=25))
+                    &&x.getY()-e.getY()>=-10&&x.getY()-e.getY()<=20))
             victims.add(v);
         double totalEp=0; int killed=0;
         for(LivingEntity v:victims){
@@ -1189,7 +1189,7 @@ public class Behaviors {
         if(killed>0) NarutsakaSkill.msg(e,"Zeriel: "+killed+" fulminados (+"+(long)totalEp+" EP, todo su EP)");
         else NarutsakaSkill.msg(e,"Zeriel: rayo sin nadie cerca, pero el area cae igual");
         BlockPos c=e.blockPosition(); int broken=0;
-        for(int x=-25;x<25;x++) for(int z=-25;z<25;z++) for(int y=-5;y<=10;y++){
+        for(int x=-25;x<25;x++) for(int z=-25;z<25;z++) for(int y=-10;y<=20;y++){
             BlockPos pos=c.offset(x,y,z);
             var state=e.level().getBlockState(pos);
             if(state.isAir()||state.getDestroySpeed(e.level(),pos)<0) continue;
@@ -1244,7 +1244,8 @@ public class Behaviors {
                     v.invulnerableTime=0; v.hurt(alma,Float.MAX_VALUE/4);
                 }catch(Throwable ignored){}
             }
-            // Fuentes que saltan invulnerabilidad/creativo (vacio / generic kill)
+            // Como el comando /kill (referencia de Izan): generic kill completo
+            // a cada objetivo, sin repartir entre mobs; salta creativo/bosses
             if(v.isAlive()){ v.invulnerableTime=0; v.hurt(v.damageSources().fellOutOfWorld(),Float.MAX_VALUE/4); }
             if(v.isAlive()){ v.invulnerableTime=0; v.kill(); }
             if(v.isAlive()){ v.setHealth(0); v.die(v.damageSources().fellOutOfWorld()); }
