@@ -274,4 +274,50 @@ public class SoulGameTests {
             helper.succeed();
         });
     }
+
+    /**
+     * v0.3.8 player targets + purify steal (Santiago, 2026-12-28):
+     * players purifiable only Majin/Chaos, ultimate stolen, passive
+     * suggestion blocks attacks. Mock players can crash ManasCore sync,
+     * so player elimination/camera are not GameTested; the shared
+     * transfer entry point is exercised mob-to-mob: all skills granted
+     * at target mastery, non-ultimate kept by target (only ULTIMATE is
+     * forgotten, and base Tensura registers no ultimate instance to
+     * learn here; steal decision is unit-tested in SoulLogicTest).
+     */
+    @GameTest(template = "empty")
+    public static void purifyTransferAndPlayerLogic(GameTestHelper helper) {
+        if (!SoulLogic.isPurifiable("MAJIN", "minecraft", true, false)
+                || !SoulLogic.isPurifiable("HOLY", "CHAOS", "minecraft", true, false)
+                || SoulLogic.isPurifiable("HOLY", "HOLY", "minecraft", true, false)
+                || !SoulLogic.purifyStealsSkill("ULTIMATE")
+                || SoulLogic.purifyStealsSkill("UNIQUE")
+                || !SoulLogic.suggestionBlocksAttacks(SoulLogic.Suggestion.PASSIVE)
+                || SoulLogic.suggestionBlocksAttacks(SoulLogic.Suggestion.AGGRESSIVE)) {
+            helper.fail("Player purify / ultimate steal / suggestion logic broken");
+            return;
+        }
+        Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 1));
+        Skeleton wielder = helper.spawn(EntityType.SKELETON, new BlockPos(2, 2, 1));
+        helper.runAfterDelay(2, () -> {
+            var skill = io.github.manasmods.tensura.registry.skill.ResistanceSkills
+                    .PHYSICAL_ATTACK_RESISTANCE.get();
+            io.github.manasmods.tensura.ability.SkillHelper.learnSkill(target, skill);
+            SkillAPI.getSkillsFrom(target).getSkill(skill)
+                    .ifPresent(inst -> inst.setMastery(123.0));
+            int[] transfer = SoulManager.transferPurifiedSkills(wielder, target);
+            double mastery = SkillAPI.getSkillsFrom(wielder).getSkill(skill)
+                    .map(inst -> inst.getMastery()).orElse(-1.0);
+            boolean ok = transfer[0] >= 1 && transfer[1] == 0
+                    && io.github.manasmods.tensura.ability.SkillUtils.hasSkill(wielder, skill)
+                    && Math.abs(mastery - 123.0) < 0.01
+                    && io.github.manasmods.tensura.ability.SkillUtils.hasSkill(target, skill);
+            if (!ok) {
+                helper.fail("Purify transfer failed: granted=" + transfer[0]
+                        + " stolen=" + transfer[1] + " mastery=" + mastery);
+                return;
+            }
+            helper.succeed();
+        });
+    }
 }

@@ -39,6 +39,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.Entity;
@@ -55,6 +56,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -70,7 +72,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.7, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.8, implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
  * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
@@ -125,6 +127,26 @@ import java.util.concurrent.ConcurrentHashMap;
  * stats/skills/pools/equipment in place; there is no host to return.
  * Takeover gate remains ONLY possession + active SLEEP effect: no
  * EP/health/alignment/no_possession/boss/spiritual restrictions.
+ *
+ * v0.3.8 player targets (Santiago, 2026-12-28: "possess, purifying
+ * touch and such don't work on players"): players are valid targets.
+ * Possess uses the same EP bands, hides the wielder, camera is the host
+ * player, no body behind, undetectable; Rewrite sleep effect stays
+ * inside; Takeover's only condition remains the SLEEP effect regardless
+ * of target and consumes the body: stats/skills/pools/equipment/effects
+ * copied to the wielder, then the original player is eliminated by
+ * death/respawn (never discard(), which would corrupt a connection):
+ * inventory/XP cleared first so nothing drops or duplicates, copied
+ * skills forgotten so they respawn without the consumed body, pools
+ * drained. Suggestion on a player: passive blocks their attacks,
+ * neutral is normal control, aggressive is a refreshed strength/speed
+ * fighting compulsion (no AI exists to retarget; inputs are not
+ * forced). Purifying Touch on a player only if Majin/Chaos current or
+ * original alignment; connecting physical hit, blocked feedback, grants
+ * ALL skills, ULTIMATE skills are stolen (removed from target, wielder
+ * gains at target mastery), aura + angelic >40,000 body EP, target
+ * player eliminated by death/respawn with no drop duplication.
+ * Non-Majin/Chaos players get not-Majin feedback, touch kept.
  *
  * Safety contract: possession/takeover always exit cleanly (detach restores
  * camera/visibility/physics/host AI/stats/copied skills) on mode
@@ -311,7 +333,7 @@ public final class SoulManager {
         }
     }
 
-    private static LivingEntity targetedMob(ServerPlayer player, double range) {
+    private static LivingEntity targetedLiving(ServerPlayer player, double range) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
         Vec3 end = eye.add(look.scale(range));
@@ -319,7 +341,7 @@ public final class SoulManager {
         LivingEntity best = null;
         double bestDist = Double.MAX_VALUE;
         for (Entity e : player.level().getEntities(player, box,
-                e -> e instanceof LivingEntity le && le.isAlive() && !(e instanceof ServerPlayer))) {
+                e -> e instanceof LivingEntity le && le.isAlive())) {
             var hit = e.getBoundingBox().inflate(0.3).clip(eye, end);
             if (hit.isPresent()) {
                 double d = eye.distanceToSqr(hit.get());
@@ -364,7 +386,7 @@ public final class SoulManager {
             detach(player, true);
             return true;
         }
-        LivingEntity target = targetedMob(player, SoulConfig.POSSESS_RANGE.get());
+        LivingEntity target = targetedLiving(player, SoulConfig.POSSESS_RANGE.get());
         if (target == null) {
             msg(player, "tensura_soul_commander.message.no_target");
             return false;
@@ -408,7 +430,7 @@ public final class SoulManager {
         syncPossessCamera(player, target, true);
         if (target instanceof Mob mob && mob.getTarget() == player) mob.setTarget(null);
         msg(player, "tensura_soul_commander.message.possessing", target.getDisplayName());
-        return true;
+            return true;
     }
 
     private static boolean hasSpiritualProtection(LivingEntity target) {
@@ -444,7 +466,7 @@ public final class SoulManager {
         player.teleportTo(host.getX(), host.getY(), host.getZ());
         syncPossessCamera(player, host, true);
         msg(player, "tensura_soul_commander.message.rewritten");
-        return true;
+            return true;
     }
 
     /**
@@ -517,7 +539,7 @@ public final class SoulManager {
         player.fallDistance = 0;
         syncPossessCamera(player, null, true); // own camera again
         msg(player, "tensura_soul_commander.message.takeover");
-        return true;
+            return true;
     }
 
     /**
@@ -538,6 +560,18 @@ public final class SoulManager {
                                           List<ManasSkill> copiedSkillsOut,
                                           List<Holder<MobEffect>> copiedEffectsOut) {
         clearRewriteSleepEffect(host);
+        // Capture every host skill id before copying: a consumed player
+        // body must respawn without them (no duplication while the
+        // wielder carries the body), even skills the wielder already had.
+        List<ManasSkill> hostSkills = new ArrayList<>();
+        try {
+            for (ManasSkillInstance instance
+                    : SkillAPI.getSkillsFrom(host).getLearnedSkills()) {
+                hostSkills.add(instance.getSkill());
+            }
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Could not list host skills for takeover", t);
+        }
         int applied = applyTakeoverStats(driver, host);
         applyBodyPools(driver, host);
         copyBodySkills(driver, host, copiedSkillsOut);
@@ -557,8 +591,59 @@ public final class SoulManager {
             self.markDirty();
         }
         SUGGESTIONS.remove(host.getUUID());
-        host.discard(); // eliminated: no drops, no corpse, no shell
+        if (host instanceof ServerPlayer hostPlayer) {
+            // Eliminate the original player body by death/respawn.
+            // discard() on a connected player would corrupt the session.
+            eliminatePlayerBody(hostPlayer, hostSkills);
+        } else {
+            host.discard(); // eliminated: no drops, no corpse, no shell
+        }
         return applied;
+    }
+
+    /**
+     * Eliminate a player body (Takeover consume / Purifying Touch):
+     * detach any soul state of theirs first (restoring their own
+     * takeover/possess state so nothing is stranded), forget the given
+     * skills, clear inventory and XP so death drops nothing and copied
+     * equipment cannot duplicate, drain energy pools, then kill so they
+     * respawn. Never discard() a ServerPlayer.
+     */
+    private static void eliminatePlayerBody(ServerPlayer target,
+                                            List<ManasSkill> forgetSkills) {
+        forceDetach(target, false);
+        for (ManasSkill skill : forgetSkills) {
+            try {
+                SkillAPI.getSkillsFrom(target).getSkill(skill)
+                        .ifPresent(instance -> SkillAPI.getSkillsFrom(target)
+                                .forgetSkill(instance));
+            } catch (Throwable t) {
+                SoulCommanderMod.LOGGER.error(
+                        "Could not forget eliminated-body skill {}",
+                        skill.getRegistryName(), t);
+            }
+        }
+        target.getInventory().clearContent();
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            target.setItemSlot(slot, ItemStack.EMPTY);
+        }
+        target.experienceLevel = 0;
+        target.totalExperience = 0;
+        target.experienceProgress = 0;
+        IExistence ex = existence(target);
+        if (ex != null) {
+            ex.setEP(0);
+            ex.setAura(0);
+            ex.setMagicule(0);
+            ex.setSpiritualHealth(0);
+            ex.markDirty();
+        }
+        SUGGESTIONS.remove(target.getUUID());
+        target.kill();
+        if (target.isAlive()) {
+            target.setHealth(0.0f);
+            target.die(target.damageSources().genericKill());
+        }
     }
 
     /** Exit Takeover: restore wielder's own everything, stay in place. */
@@ -820,7 +905,7 @@ public final class SoulManager {
      */
     private static boolean suggestion(ServerPlayer player) {
         LivingEntity target = host(player);
-        if (target == null) target = targetedMob(player, SoulConfig.POSSESS_RANGE.get());
+        if (target == null) target = targetedLiving(player, SoulConfig.POSSESS_RANGE.get());
         if (target == null) {
             msg(player, "tensura_soul_commander.message.no_target");
             return false;
@@ -832,12 +917,15 @@ public final class SoulManager {
             SUGGESTIONS.put(target.getUUID(), next);
         }
         if (next == SoulLogic.Suggestion.PASSIVE && target instanceof Mob mob) mob.setTarget(null);
+        if (next == SoulLogic.Suggestion.AGGRESSIVE && target instanceof ServerPlayer) {
+            applyAggressiveCompulsion(target);
+        }
         msg(player, switch (next) {
             case PASSIVE -> "tensura_soul_commander.message.suggestion_passive";
             case NEUTRAL -> "tensura_soul_commander.message.suggestion_neutral";
             case AGGRESSIVE -> "tensura_soul_commander.message.suggestion_aggressive";
         });
-        return true;
+            return true;
     }
 
     private static boolean purifyingTouch(ServerPlayer player) {
@@ -853,7 +941,7 @@ public final class SoulManager {
                 seconds * 20, 0, false, true));
         s.purifyingCooldownUntil = now + SoulConfig.PURIFYING_TOUCH_COOLDOWN_SECONDS.get() * 1000L;
         msg(player, "tensura_soul_commander.message.purifying_ready", seconds);
-        return true;
+            return true;
     }
 
     /**
@@ -906,7 +994,7 @@ public final class SoulManager {
             msg(player, "tensura_soul_commander.message.converted_aura", (long) amount);
         }
         ex.markDirty();
-        return true;
+            return true;
     }
 
     // ------------------------------------------------------------------ detach
@@ -1024,7 +1112,7 @@ public final class SoulManager {
         if (drain <= 0) return;
         List<LivingEntity> nearby = new ArrayList<>(player.level().getEntitiesOfClass(
                 LivingEntity.class, player.getBoundingBox().inflate(radius),
-                e -> e != player && e.isAlive() && !(e instanceof ServerPlayer)
+                e -> e != player && e.isAlive()
                         && !e.getUUID().equals(s.hostId)));
         nearby.sort(Comparator.comparingDouble(player::distanceToSqr));
         int stripped = 0;
@@ -1048,6 +1136,12 @@ public final class SoulManager {
         }
     }
 
+    /** Aggressive suggestion on a player: fighting compulsion urge. */
+    private static void applyAggressiveCompulsion(LivingEntity target) {
+        target.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 30, 0, false, false));
+        target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 30, 0, false, false));
+    }
+
     private static void tickSuggestions(ServerTickEvent.Post event) {
         SUGGESTIONS.entrySet().removeIf(entry -> {
             for (ServerLevel level : event.getServer().getAllLevels()) {
@@ -1069,8 +1163,17 @@ public final class SoulManager {
                     }
                     return false;
                 }
+                if (e instanceof ServerPlayer suggested && suggested.isAlive()) {
+                    // No player AI to retarget: passive is enforced in
+                    // the attack/damage events, aggressive refreshes the
+                    // fighting compulsion, neutral is not stored.
+                    if (entry.getValue() == SoulLogic.Suggestion.AGGRESSIVE) {
+                        applyAggressiveCompulsion(suggested);
+                    }
+                    return false;
+                }
             }
-            return true; // host gone
+            return true; // target gone/offline/dead
         });
     }
 
@@ -1142,7 +1245,9 @@ public final class SoulManager {
      * Alignment.MAJIN (and originalAlignment MAJIN) to vanilla hostile/
      * undead mobs, verified in GameTest for minecraft:skeleton, so
      * alignment alone purifies vanilla mobs and grants their resistances.
-     * Vanilla-namespace creatures and players are never purifiable.
+     * Vanilla-namespace creatures are never purifiable; players are
+     * purifiable only if Majin/Chaos by current/original alignment
+     * (Santiago decision, 2026-12-28).
      */
     public static boolean isMajin(LivingEntity entity) {
         var typeId = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
@@ -1150,7 +1255,8 @@ public final class SoulManager {
         IExistence ex = existence(entity);
         // Leon Cromwell allowlist (Santiago, 2026-12-28): counts as Majin
         // regardless of alignment, even if the addon entity carries no
-        // Tensura existence. Players/vanilla still excluded in SoulLogic.
+        // Tensura existence. SoulLogic still excludes vanilla creatures
+        // and non-Majin/Chaos players.
         return SoulLogic.isPurifiable(
                 ex != null ? ex.getAlignment().name() : null,
                 ex != null && ex.getOriginalAlignment() != null
@@ -1163,23 +1269,14 @@ public final class SoulManager {
 
     private static void purify(ServerPlayer player, LivingEntity majin) {
         if (!isMajin(majin)) return; // never purify/grant from non-Majin/Chaos
-        double ep = purificationEp(majin); // before discard, body EP
-        // Grant all skills the Majin had.
-        List<ManasSkillInstance> skills = new ArrayList<>();
-        try {
-            skills.addAll(SkillAPI.getSkillsFrom(majin).getLearnedSkills());
-        } catch (Throwable t) {
-            SoulCommanderMod.LOGGER.error("Could not read Majin skills", t);
-        }
-        int granted = 0;
-        for (ManasSkillInstance instance : skills) {
-            if (instance.getSkill() == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
-            try {
-                if (SkillHelper.learnSkill(player, instance.getSkill())) granted++;
-            } catch (Throwable t) {
-                SoulCommanderMod.LOGGER.error("Could not grant purified skill {}", instance.getSkillId(), t);
-            }
-        }
+        double ep = purificationEp(majin); // before elimination, body EP
+        // Grant ALL skills; ULTIMATE skills are stolen (Santiago,
+        // 2026-12-28): removed from the target, wielder gains them at
+        // the target's mastery. A purified player respawns without the
+        // stolen ultimate; non-ultimate skills are granted as copies.
+        int[] transfer = transferPurifiedSkills(player, majin);
+        int granted = transfer[0];
+        int stolen = transfer[1];
         // Absorb as raw holy power: aura scaled by EP.
         IExistence self = existence(player);
         double auraGain = SoulLogic.auraGainFromPurification(ep, SoulConfig.PURIFY_AURA_RATIO.get());
@@ -1199,8 +1296,59 @@ public final class SoulManager {
                     SoundSource.PLAYERS, 1.0f, 1.4f);
         }
         SUGGESTIONS.remove(majin.getUUID());
-        majin.discard();
-        msg(player, "tensura_soul_commander.message.purified", granted, (long) auraGain, (long) ep);
+        if (majin instanceof ServerPlayer majinPlayer) {
+            // Eliminated by death/respawn, no drops/duplication; the
+            // stolen ultimate was already forgotten above.
+            eliminatePlayerBody(majinPlayer, List.of());
+        } else {
+            majin.discard();
+        }
+        msg(player, "tensura_soul_commander.message.purified",
+                granted, stolen, (long) auraGain, (long) ep);
+    }
+
+    /**
+     * Transfer every skill of a purified target to the wielder at the
+     * target's mastery (never lowering mastery the wielder already
+     * has). ULTIMATE skills are stolen: forgotten by the target after
+     * the wielder gains them. Returns {granted, stolenUltimates}.
+     * Public so GameTests exercise the same entry point on mobs
+     * (mock players can crash ManasCore sync, so player elimination
+     * itself is logic/documented, not GameTested).
+     */
+    public static int[] transferPurifiedSkills(LivingEntity wielder, LivingEntity target) {
+        List<ManasSkillInstance> skills = new ArrayList<>();
+        try {
+            skills.addAll(SkillAPI.getSkillsFrom(target).getLearnedSkills());
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Could not read purified target skills", t);
+        }
+        int granted = 0;
+        int stolen = 0;
+        for (ManasSkillInstance instance : skills) {
+            ManasSkill skill = instance.getSkill();
+            if (skill == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
+            boolean ultimate = skill instanceof Skill tensuraSkill
+                    && SoulLogic.purifyStealsSkill(tensuraSkill.getType().name());
+            double mastery = instance.getMastery();
+            try {
+                boolean already = SkillUtils.hasSkill(wielder, skill);
+                if (!already && SkillHelper.learnSkill(wielder, skill)) granted++;
+                SkillAPI.getSkillsFrom(wielder).getSkill(skill).ifPresent(copy -> {
+                    if (copy.getMastery() < mastery) copy.setMastery(mastery);
+                });
+                if (ultimate) {
+                    SkillAPI.getSkillsFrom(target).getSkill(skill)
+                            .ifPresent(owned -> SkillAPI.getSkillsFrom(target)
+                                    .forgetSkill(owned));
+                    stolen++;
+                }
+            } catch (Throwable t) {
+                SoulCommanderMod.LOGGER.error("Could not transfer purified skill {}",
+                        instance.getSkillId(), t);
+            }
+        }
+        return new int[]{granted, stolen};
     }
 
     /** Race already grants innate creative flight (daemon line etc.). */
@@ -1251,8 +1399,36 @@ public final class SoulManager {
 
     private static void onAttackEntity(AttackEntityEvent event) {
         if (event.getEntity() instanceof ServerPlayer player
-                && state(player).phase == SoulLogic.Phase.POSSESS) {
-            event.setCanceled(true); // a coexisting soul does not strike
+                && (state(player).phase == SoulLogic.Phase.POSSESS
+                        || SoulLogic.suggestionBlocksAttacks(
+                                SUGGESTIONS.get(player.getUUID())))) {
+            // A coexisting soul does not strike; a passively suggested
+            // player cannot initiate attacks.
+            event.setCanceled(true);
+        }
+    }
+
+    private static void onIncomingDamage(LivingIncomingDamageEvent event) {
+        // Passive suggestion enforcement beyond melee clicks: the
+        // suggested player deals no damage to others (skills included).
+        if (event.getSource().getEntity() instanceof ServerPlayer attacker
+                && event.getEntity() != attacker
+                && SoulLogic.suggestionBlocksAttacks(
+                        SUGGESTIONS.get(attacker.getUUID()))) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** Detach every wielder possessing the given host (death/logout/dimension). */
+    private static void detachWieldersPossessing(
+            net.minecraft.server.MinecraftServer server, UUID hostId) {
+        if (server == null || hostId == null) return;
+        for (ServerPlayer online : new ArrayList<>(server.getPlayerList().getPlayers())) {
+            State s = STATES.get(online.getUUID());
+            if (s != null && s.phase == SoulLogic.Phase.POSSESS
+                    && hostId.equals(s.hostId)) {
+                forceDetach(online, true);
+            }
         }
     }
 
@@ -1265,6 +1441,10 @@ public final class SoulManager {
     }
 
     private static void onLivingDeath(LivingDeathEvent event) {
+        // Host died (mob or player): the soul does not follow a respawn.
+        detachWieldersPossessing(event.getEntity().getServer(),
+                event.getEntity().getUUID());
+        SUGGESTIONS.remove(event.getEntity().getUUID());
         if (event.getEntity() instanceof ServerPlayer player) {
             // Treated as Possession: inherited takeover stats/skills are
             // removed here on death; Purifying Touch grants stay permanent.
@@ -1285,11 +1465,18 @@ public final class SoulManager {
     }
 
     private static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) forceDetach(player, false);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            detachWieldersPossessing(player.server, player.getUUID());
+            SUGGESTIONS.remove(player.getUUID());
+            forceDetach(player, false);
+        }
     }
 
     private static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) forceDetach(player, false);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            detachWieldersPossessing(player.server, player.getUUID());
+            forceDetach(player, false);
+        }
     }
 
     private static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
@@ -1357,6 +1544,7 @@ public final class SoulManager {
         bus.addListener(SoulManager::onServerTick);
         bus.addListener(SoulManager::onLivingDamagePost);
         bus.addListener(SoulManager::onAttackEntity);
+        bus.addListener(SoulManager::onIncomingDamage);
         bus.addListener(SoulManager::onChangeTarget);
         bus.addListener(SoulManager::onLivingDeath);
         bus.addListener(SoulManager::onClone);

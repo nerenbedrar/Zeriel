@@ -121,7 +121,15 @@ class SoulLogicTest {
         assertTrue(SoulLogic.isPurifiable("CHAOS", "tensura", false, false));
         assertFalse(SoulLogic.isPurifiable("HOLY", "tensura", false, false));
         assertFalse(SoulLogic.isPurifiable("DEFAULT", "tensura", false, false));
-        assertFalse(SoulLogic.isPurifiable("MAJIN", "tensura", true, false));
+        // Players: only Majin/Chaos current/original alignment counts,
+        // even though the player entity namespace is minecraft.
+        assertTrue(SoulLogic.isPurifiable("MAJIN", "minecraft", true, false));
+        assertTrue(SoulLogic.isPurifiable("CHAOS", "minecraft", true, false));
+        assertTrue(SoulLogic.isPurifiable("HOLY", "MAJIN", "minecraft", true, false));
+        assertTrue(SoulLogic.isPurifiable("DEFAULT", "CHAOS", "minecraft", true, true));
+        assertFalse(SoulLogic.isPurifiable("HOLY", "HOLY", "minecraft", true, false));
+        assertFalse(SoulLogic.isPurifiable("DEFAULT", null, "minecraft", true, false));
+        assertFalse(SoulLogic.isPurifiable(null, null, "minecraft", true, false));
         // Spiritual form no longer blocks; original alignment counts
         // (Luminous Valentine case: changed current alignment, Majin origin).
         assertTrue(SoulLogic.isPurifiable("MAJIN", "tensura", false, true));
@@ -140,8 +148,9 @@ class SoulLogicTest {
                 "foxboss_leon_cromwell:leon_cromwell", "foxboss_leon_cromwell", false, true));
         assertTrue(SoulLogic.isPurifiable("DEFAULT", null,
                 "tensura_neb:leon_cromwell", "tensura_neb", false, false));
-        // Exclusions preserved: players and vanilla never purifiable,
-        // and non-allowlisted Holy beings still do not count.
+        // Exclusions preserved: allowlist never purifies a player
+        // (Majin/Chaos alignment required) and vanilla creatures /
+        // non-allowlisted Holy beings still do not count.
         assertFalse(SoulLogic.isPurifiable("HOLY", "HOLY",
                 "foxboss_leon_cromwell:leon_cromwell", "foxboss_leon_cromwell", true, false));
         assertFalse(SoulLogic.isPurifiable("MAJIN", "MAJIN",
@@ -160,5 +169,19 @@ class SoulLogicTest {
                 SoulLogic.phaseAfterRewrite(SoulLogic.Phase.NONE));
         org.junit.jupiter.api.Assertions.assertEquals(SoulLogic.Phase.TAKEOVER,
                 SoulLogic.phaseAfterRewrite(SoulLogic.Phase.TAKEOVER));
+    }
+    @Test void purifyStealsOnlyUltimate() {
+        // Santiago: purifying grants all skills; ultimate is stolen.
+        assertTrue(SoulLogic.purifyStealsSkill("ULTIMATE"));
+        assertFalse(SoulLogic.purifyStealsSkill("UNIQUE"));
+        assertFalse(SoulLogic.purifyStealsSkill("EXTRA"));
+        assertFalse(SoulLogic.purifyStealsSkill("RESISTANCE"));
+        assertFalse(SoulLogic.purifyStealsSkill(null));
+    }
+    @Test void suggestionPassiveBlocksPlayerAttacks() {
+        assertTrue(SoulLogic.suggestionBlocksAttacks(SoulLogic.Suggestion.PASSIVE));
+        assertFalse(SoulLogic.suggestionBlocksAttacks(SoulLogic.Suggestion.NEUTRAL));
+        assertFalse(SoulLogic.suggestionBlocksAttacks(SoulLogic.Suggestion.AGGRESSIVE));
+        assertFalse(SoulLogic.suggestionBlocksAttacks(null));
     }
 }

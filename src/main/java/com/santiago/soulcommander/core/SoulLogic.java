@@ -63,8 +63,11 @@ public final class SoulLogic {
      * hostile/undead mobs (verified in GameTest: minecraft:skeleton has
      * alignment and originalAlignment MAJIN, EP 2050), which made
      * Purifying Touch grant a skeleton's resistances. Vanilla
-     * (minecraft-namespace) creatures and players are therefore never
-     * purifiable; a real Majin/Chaos being from Tensura or another mod is.
+     * (minecraft-namespace) creatures are therefore never purifiable.
+     * Players ARE purifiable, but only when their current or original
+     * alignment is Majin/Chaos (Santiago decision, 2026-12-28); the
+     * vanilla-namespace exclusion does not apply to them, since every
+     * player entity type is minecraft:player.
      */
     public static boolean isPurifiable(String alignment, String entityNamespace,
                                        boolean isPlayer, boolean spiritualForm) {
@@ -96,8 +99,10 @@ public final class SoulLogic {
      * his alignment need not be Majin/Chaos, so these entity ids count
      * as Majin for Purifying Touch regardless of alignment or spiritual
      * form. Alternate namespaces are listed defensively in case another
-     * addon registers him. Players and vanilla-namespace creatures are
-     * still never purifiable, and the physical-hit-connects rule (with
+     * addon registers him. The allowlist never makes a player
+     * purifiable (players need Majin/Chaos alignment) and
+     * vanilla-namespace creatures are still never purifiable; the
+     * physical-hit-connects rule (with
      * blocked vs not-Majin feedback) still applies in SoulManager, as
      * does the >40,000 body-EP angelic threshold.
      */
@@ -115,11 +120,36 @@ public final class SoulLogic {
     public static boolean isPurifiable(String alignment, String originalAlignment,
                                        String entityId, String entityNamespace,
                                        boolean isPlayer, boolean spiritualForm) {
-        if (isPlayer) return false;
+        boolean majinChaos = "MAJIN".equals(alignment) || "CHAOS".equals(alignment)
+                || "MAJIN".equals(originalAlignment) || "CHAOS".equals(originalAlignment);
+        // Players (Santiago, 2026-12-28): purifiable only if Majin/Chaos
+        // by current/original alignment. No namespace/allowlist shortcut.
+        if (isPlayer) return majinChaos;
         if ("minecraft".equals(entityNamespace)) return false;
         if (isAllowlistedMajin(entityId)) return true;
-        return "MAJIN".equals(alignment) || "CHAOS".equals(alignment)
-                || "MAJIN".equals(originalAlignment) || "CHAOS".equals(originalAlignment);
+        return majinChaos;
+    }
+
+    /**
+     * Purifying Touch skill transfer (Santiago, 2026-12-28): purifying
+     * grants ALL the target's skills; an ULTIMATE skill is stolen, i.e.
+     * removed from the target (a purified player respawns without it; a
+     * mob is eliminated anyway), and the wielder gains it at the
+     * target's mastery. Non-ultimate skills are granted as copies.
+     */
+    public static boolean purifyStealsSkill(String skillType) {
+        return "ULTIMATE".equals(skillType);
+    }
+
+    /**
+     * Suggestion on a player (Santiago, 2026-12-28): a player has no AI
+     * to retarget, so passive is enforced by blocking the suggested
+     * player's attacks, neutral is normal control, and aggressive is a
+     * fighting compulsion (strength/speed urge refreshed by the server)
+     * rather than forced inputs. Mobs keep target clearing/retargeting.
+     */
+    public static boolean suggestionBlocksAttacks(Suggestion suggestion) {
+        return suggestion == Suggestion.PASSIVE;
     }
 
     /**
