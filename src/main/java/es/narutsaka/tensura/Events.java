@@ -45,9 +45,7 @@ public class Events {
     public static void register(){
         // Math fiable: comando /mathuse <resultado> (el chat !math sigue como respaldo)
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent ev)->{
-            ev.getDispatcher().register(Commands.literal("soulcommander")
-                .then(Commands.literal("detach").executes(ctx->{
-                    SoulCommander.detach(ctx.getSource().getPlayerOrException()); return 1; })));
+            // /soulcommander lo registra SoulManager (grant/status/detach)
             ev.getDispatcher().register(Commands.literal("mathuse")
                 .then(Commands.argument("resultado",IntegerArgumentType.integer())
                     .executes(ctx->{ Behaviors.mathAnswerCheck(ctx.getSource().getPlayerOrException(),
@@ -62,7 +60,6 @@ public class Events {
                 antFistHitAt.put(victim.getUUID(),fist.level().getGameTime());
             }
             if(ev.getSource().getEntity() instanceof LivingEntity atk){
-                if(ev.getNewDamage()>0) SoulCommander.onHit(atk,victim);
                 if(toggled(victim,"kurt")) atk.hurt(victim.damageSources().thorns(victim),ev.getNewDamage()*0.5f+5);
                 if(has(victim,"bin")) atk.hurt(victim.damageSources().thorns(victim),10);
                 // Blattodea: veneno al golpear

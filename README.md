@@ -12,7 +12,43 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
    Chosen One activado).
 3. Razas base en el selector: Kuro, Orochi y Arana. El resto son evoluciones.
 
-## Contenido 1.5.0 (fusion Soul Commander + Narutsaka Tensura)
+## Contenido 1.6.0 (Soul Commander v0.3.0 completo, megacompilacion)
+- Soul Commander de Santiago/Aquarius migrado completo como Unique propia
+  `narutsaka_tensura:soul_commander` (la Unique "santiago" vuelve a vacia).
+  Sustituye la aproximacion 1.5.1. 6 modos, costes de Santiago intactos:
+  adquisicion 100000; Possess 1000 / Rewrite 5000 / Takeover 5000 /
+  Suggestion 500 / Purifying Touch 10000 (cooldown 60s) / Convert 0.
+  Puerta comun de coste: cobra magiculas antes del efecto y reembolsa si
+  el modo no tiene efecto (cooldown 1s).
+- Possess: rango 5, objetivo bajo 50% vida y 125% de tu EP (25%/50% con
+  resistencia/anulacion espiritual), tag no_possession ignorado por
+  completo; cuerpo dejado atras estatico y vulnerable 300s, alma
+  indetectable coexistiendo, camara anclada al huesped.
+- Rewrite: Sleep Mode real 60s. Takeover solo dormido: hereda TODOS los
+  stats (25 atributos, sin caps; velocidad/salto con conversion
+  mob->jugador de Tensura) y TODAS las skills del cuerpo temporalmente,
+  tratado como Possession: se pierde al morir/salir salvo lo obtenido por
+  Purifying Touch; nunca copia Soul Commander ni Possession.
+- Suggestion pasivo/agresivo. Purifying Touch 10s: si el golpe fisico
+  conecta purifica al Majin (skills + aura por EP, sin drops); >40000 EP
+  alas/cuernos/halo en el modelo y pasivo holy: cada ataque acertado se
+  repite en holy por el mismo dano, solo tras las alas, anti-recursion.
+- Convert A: unica conversion aura<->magiculas 1:1, nunca automatica,
+  bloqueada poseyendo/en takeover; agachado invierte, shift+mantener
+  tecla de skill+rueda cambia la cantidad de 1000 en 1000 sin tope
+  (defecto 1000). Limite: ManasCore no expone el modo al cliente, el
+  gesto funciona manteniendo cualquier tecla de slot de habilidad.
+- Texturas detalladas de Aquarius (icono/item 32x32, hoja angelica 64x64,
+  planos alas/cuernos/halo); la capa angelica sigue siendo geometria de
+  cajas con la hoja detallada, no UV exacto. Item de concesion, pestana
+  creativa y pools (reencarnacion/elegir raza/libro) como el resto de
+  Unique. Comandos /soulcommander grant|status|detach.
+- Verificacion: tests unitarios SoulLogicTest (12) en `gradle build`,
+  3 GameTests registrados (registro, ciclo de 6 modos, clon cuerpo).
+  Gameplay en cliente real sin verificar: probar en mundo desechable
+  1.1.3d, nunca en el principal.
+
+## Contenido 1.5.0 (historico, sustituido en 1.6.0) (fusion Soul Commander + Narutsaka Tensura)
 - Soul Commander de Santiago integrado como la Unique "santiago" (antes vacia),
   un solo mod/jar para el mismo modpack. 6 modos: Possess (como Possession del
   modpack: rango 5, <10% vida, <25% de tu EP, resistencia espiritual endurece;
