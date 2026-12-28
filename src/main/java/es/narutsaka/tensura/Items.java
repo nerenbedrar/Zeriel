@@ -22,6 +22,10 @@ public class Items {
         for(String id:Skills.EMPTY_ULTIMATE)
             SKILL_ITEMS.put(id,ITEMS.register(id+"_skill",()->new SkillItem(id)));
     }
+    public static final DeferredItem<Item> KURO_COCKROACH_SPAWN_EGG = ITEMS.register("kuro_cockroach_spawn_egg",
+        () -> new net.neoforged.neoforge.common.DeferredSpawnEggItem(
+            es.narutsaka.tensura.entity.ModEntities.KURO_COCKROACH, 0x5b3a1e, 0x2e1c0e,
+            new Item.Properties()));
     public static final DeferredItem<Item> BONE_LANCE = ITEMS.registerSimpleItem("bone_lance", new Item.Properties().stacksTo(1).durability(500));
     public static final DeferredRegister<CreativeModeTab> TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB,NarutsakaTensura.MODID);
@@ -47,6 +51,7 @@ public class Items {
                 for(var holder:SKILL_ITEMS.values()) if(done.add(holder.get())) acceptOnce(out,holder.get());
                 if(done.add(SKILL_DISC.get())) acceptOnce(out,SKILL_DISC.get());
                 if(done.add(BONE_LANCE.get())) acceptOnce(out,BONE_LANCE.get());
+                if(done.add(KURO_COCKROACH_SPAWN_EGG.get())) acceptOnce(out,KURO_COCKROACH_SPAWN_EGG.get());
             })
             .build());
     public static List<String> discSkills(ItemStack s){

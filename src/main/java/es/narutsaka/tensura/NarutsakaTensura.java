@@ -10,6 +10,14 @@ public class NarutsakaTensura {
     public NarutsakaTensura(IEventBus bus, net.neoforged.fml.ModContainer container) {
         Skills.init();
         Races.init();
+        es.narutsaka.tensura.entity.ModEntities.ENTITIES.register(bus);
+        bus.addListener(es.narutsaka.tensura.entity.ModEntities::registerAttributes);
+        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+            try {
+                Class.forName("es.narutsaka.tensura.client.KuroClient")
+                    .getMethod("register", IEventBus.class).invoke(null, bus);
+            } catch (ReflectiveOperationException ignored) {}
+        }
         Items.ITEMS.register(bus);
         Items.TABS.register(bus);
         Events.register();

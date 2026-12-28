@@ -318,5 +318,7 @@
   "tensura_soul_commander.message.convert_blocked": "Soul Commander: conversion is impossible while possessing or in takeover. Detach first, then Convert.",
   "tensura_soul_commander.message.possess_thresholds": "Soul Commander: target too strong to possess. Free below %s%% of your EP; up to %s%% of your EP it must be below %s%% health.",
   "tensura_soul_commander.message.convert_amount": "Convert amount: %s (shift+hold skill+wheel to change, sneak+Convert inverts).",
-  "tensura_soul_commander.message.suggestion_neutral": "Suggestion: neutral"
+  "tensura_soul_commander.message.suggestion_neutral": "Suggestion: neutral",
+  "entity.narutsaka_tensura.kuro_cockroach": "Kuro Cockroach",
+  "item.narutsaka_tensura.kuro_cockroach_spawn_egg": "Kuro Cockroach Spawn Egg"
 }

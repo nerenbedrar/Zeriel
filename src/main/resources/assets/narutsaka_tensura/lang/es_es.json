@@ -318,5 +318,7 @@
   "tensura_soul_commander.message.convert_blocked": "Soul Commander: no se puede convertir poseyendo o en takeover. Sal primero y luego Convert.",
   "tensura_soul_commander.message.possess_thresholds": "Soul Commander: objetivo demasiado fuerte. Libre bajo el %s%% de tu EP; hasta el %s%% de tu EP debe estar bajo el %s%% de vida.",
   "tensura_soul_commander.message.convert_amount": "Cantidad Convert: %s (shift+mantener skill+rueda para cambiarla, agachado+Convert invierte).",
-  "tensura_soul_commander.message.suggestion_neutral": "Sugerencia: neutral"
+  "tensura_soul_commander.message.suggestion_neutral": "Sugerencia: neutral",
+  "entity.narutsaka_tensura.kuro_cockroach": "Cucaracha Kuro",
+  "item.narutsaka_tensura.kuro_cockroach_spawn_egg": "Huevo de aparicion de Cucaracha Kuro"
 }

@@ -80,6 +80,8 @@ RACES = {
 "reina_arana":("880e4f","f5b7d0","f1c40f")}
 for name,color in RACES.items():
     png(f"{base}/race/{name}.png", color)
+# Cucaracha Kuro: textura marron 64x64 (modelo tipo Enderman + elitros)
+png("src/main/resources/assets/narutsaka_tensura/textures/entity/kuro_cockroach.png", ("3a2410","5b3a1e","2e1c0e"))
 print("Preparado")
 
 for jar in ["libs/manascore.jar","libs/tensura.jar"]:
