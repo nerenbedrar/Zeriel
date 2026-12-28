@@ -288,7 +288,7 @@ public final class SoulManager {
                     msg(player, "tensura_soul_commander.message.unknown_mode", mode);
                     yield false;
                 }
-            };
+            }
         } catch (Throwable t) {
             SoulCommanderMod.LOGGER.error("Soul Commander mode {} failed for {}", mode, player.getName().getString(), t);
             // Rewrite must never expel (Santiago, 1.6.2): a failure while
@@ -411,8 +411,6 @@ public final class SoulManager {
         return true;
     }
 
-
-
     private static boolean hasSpiritualProtection(LivingEntity target) {
         try {
             return SkillUtils.hasSkill(target, ResistanceSkills.SPIRITUAL_ATTACK_RESISTANCE.get())
@@ -448,8 +446,6 @@ public final class SoulManager {
         msg(player, "tensura_soul_commander.message.rewritten");
         return true;
     }
-
-
 
     /**
      * Give/refresh the host's SLEEP effect for the given ticks. This is
@@ -523,8 +519,6 @@ public final class SoulManager {
         msg(player, "tensura_soul_commander.message.takeover");
         return true;
     }
-
-
 
     /**
      * Consume the host body onto the driver, Possession-style: ALL
@@ -846,8 +840,6 @@ public final class SoulManager {
         return true;
     }
 
-
-
     private static boolean purifyingTouch(ServerPlayer player) {
         State s = state(player);
         long now = System.currentTimeMillis();
@@ -863,8 +855,6 @@ public final class SoulManager {
         msg(player, "tensura_soul_commander.message.purifying_ready", seconds);
         return true;
     }
-
-
 
     /**
      * Convert A (Santiago, 2026-12-28): the ONLY aura/magicule conversion.
@@ -918,8 +908,6 @@ public final class SoulManager {
         ex.markDirty();
         return true;
     }
-
-
 
     // ------------------------------------------------------------------ detach
 
