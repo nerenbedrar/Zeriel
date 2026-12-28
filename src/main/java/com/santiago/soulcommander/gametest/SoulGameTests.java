@@ -28,7 +28,7 @@ public class SoulGameTests {
 
     @GameTest(template = "empty")
     public static void soulCommanderModesCycle(GameTestHelper helper) {
-        var skill = SoulCommanderMod.SOUL_COMMANDER.get();
+        var skill = (com.santiago.soulcommander.skill.SoulCommanderSkill) SoulCommanderMod.SOUL_COMMANDER.get();
         var instance = skill.createDefaultInstance();
         if (skill.getModes(instance) != 6) {
             helper.fail("Expected 6 Soul Commander modes, got " + skill.getModes(instance));
