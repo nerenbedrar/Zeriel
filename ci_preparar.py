@@ -1,6 +1,10 @@
 import json, os, struct, urllib.request, zipfile, zlib
 LIBS = {
  "libs/tensura.jar": "8ba94ad41b4bb7ae69e386037ebed801c7e55c1c719e253b93b82c7f4259e2a948c32fdac29c94c082772b155229d0a3614d692ebbe093d1477260a20d266b6a",
+ # SmartBrainLib: solo para COMPILAR (CloneEntity de Tensura hereda de
+ # SmartBrainOwner). En runtime lo trae Tensura en el modpack; no se
+ # declara como dependencia en neoforge.mods.toml ni va dentro del jar.
+ "libs/smartbrainlib.jar": "bfc76f6fd8c388d01b80601ad1b826f6b3f5ec5ea915e5725af129561e6bc4a10890975e6f6d2a0348d842c13042dcf1a9d0a1574fba76bce60119bee76e2dc2",
  "libs/manascore.jar": "2e9ae47175df3f4c28132cc04269405e65fc131aa405f8160cce4082e41797d47c3d8080f96d86a83b7cddb4ea390b8c688184961307b7499ba30062e7d5e7a7",
 }
 os.makedirs("libs", exist_ok=True)
