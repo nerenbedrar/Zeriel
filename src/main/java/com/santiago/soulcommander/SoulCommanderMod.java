@@ -22,7 +22,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import org.slf4j.Logger;
 
-/** Soul Commander v0.3.3 de Santiago integrado en Mas Tensura (v1.6.2):
+/** Soul Commander v0.3.3 de Santiago integrado en Mas Tensura (v1.6.2, sigue en v1.6.3):
  *  sin @Mod propio; lo inicializa NarutsakaTensura. Skill id
  *  narutsaka_tensura:soul_commander; santiago vuelve a Unique vacia. */
 public class SoulCommanderMod {
