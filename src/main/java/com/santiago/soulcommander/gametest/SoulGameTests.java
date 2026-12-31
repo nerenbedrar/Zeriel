@@ -102,23 +102,34 @@ public class SoulGameTests {
     }
 
     /**
-     * Santiago clarification (2026-12-28): Takeover needs the host
-     * sleeping under the SLEEP effect, NOT Sleep Mode. Sleep Mode alone
-     * (sleepModeTime set, no effect) must not open the gate; Rewrite's
-     * SLEEP effect must, without touching sleepModeTime.
+     * Takeover sleep gate. Santiago (2026-12-28): Rewrite gives the
+     * SLEEP effect without touching sleepModeTime. Izan (2026-12-31,
+     * 1.6.9): no limits, possess anything once it is in sleep, no
+     * prior Possess needed; so SLEEP effect OR Sleep Mode opens the
+     * gate, from Phase.NONE as well as Phase.POSSESS.
      */
     @GameTest(template = "empty")
     public static void rewriteSleepEffectRecognized(GameTestHelper helper) {
         Skeleton host = helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1));
         helper.runAfterDelay(2, () -> {
             var ex = TensuraStorages.getExistenceFrom(host);
-            // Sleep Mode alone does not count.
-            if (ex != null) ex.setSleepModeTime(1200);
+            // Awake: gate closed from every phase.
+            if (ex != null) ex.setSleepModeTime(0);
             host.removeEffect(TensuraMobEffects.SLEEP);
-            if (SoulManager.hostHasSleepEffect(host)
+            if (SoulManager.targetIsSleeping(host)
+                    || SoulLogic.canTakeover(SoulLogic.Phase.NONE,
+                            SoulManager.targetIsSleeping(host))
                     || SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
-                            SoulManager.hostHasSleepEffect(host))) {
-                helper.fail("Sleep Mode without SLEEP effect opened Takeover gate");
+                            SoulManager.targetIsSleeping(host))) {
+                helper.fail("Awake target opened Takeover gate");
+                return;
+            }
+            // Sleep Mode alone counts (1.6.9), even without Possess.
+            if (ex != null) ex.setSleepModeTime(1200);
+            if (!SoulManager.targetIsSleeping(host)
+                    || !SoulLogic.canTakeover(SoulLogic.Phase.NONE,
+                            SoulManager.targetIsSleeping(host))) {
+                helper.fail("Sleep Mode did not open Takeover gate");
                 return;
             }
             // Rewrite effect counts, sleepModeTime untouched (-1 sentinel).
@@ -128,8 +139,10 @@ public class SoulGameTests {
             int sleepModeTime = ex != null ? ex.getSleepModeTime() : -999;
             if (!host.hasEffect(TensuraMobEffects.SLEEP)
                     || !SoulManager.hostHasSleepEffect(host)
+                    || !SoulLogic.canTakeover(SoulLogic.Phase.NONE,
+                            SoulManager.targetIsSleeping(host))
                     || !SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
-                            SoulManager.hostHasSleepEffect(host))
+                            SoulManager.targetIsSleeping(host))
                     || sleepModeTime != -1) {
                 helper.fail("Rewrite SLEEP effect not recognised: effect="
                         + host.hasEffect(TensuraMobEffects.SLEEP)
@@ -138,8 +151,8 @@ public class SoulGameTests {
             }
             // Effect gone (expired/stripped): gate closes again.
             host.removeEffect(TensuraMobEffects.SLEEP);
-            if (SoulLogic.canTakeover(SoulLogic.Phase.POSSESS,
-                    SoulManager.hostHasSleepEffect(host))) {
+            if (SoulLogic.canTakeover(SoulLogic.Phase.NONE,
+                    SoulManager.targetIsSleeping(host))) {
                 helper.fail("Takeover gate stayed open without SLEEP effect");
                 return;
             }

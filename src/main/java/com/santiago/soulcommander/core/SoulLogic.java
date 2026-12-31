@@ -219,8 +219,12 @@ public final class SoulLogic {
      * Sleep Mode (sleepModeTime): Rewrite already gives the host the SLEEP
      * effect, and that effect alone is what Takeover recognises.
      */
-    public static boolean canTakeover(Phase phase, boolean hostHasSleepEffect) {
-        return phase == Phase.POSSESS && hostHasSleepEffect;
+    public static boolean canTakeover(Phase phase, boolean targetSleeping) {
+        // Izan playtest 2026-12-31 (1.6.9): no limits. Any sleeping
+        // target can be taken over directly, with or without prior
+        // Possess; the only closed state is already being in Takeover
+        // (activating then exits instead).
+        return phase != Phase.TAKEOVER && targetSleeping;
     }
 
     /** Rewrite SLEEP-effect duration in ticks from configured seconds. */

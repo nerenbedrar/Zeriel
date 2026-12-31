@@ -76,9 +76,12 @@ class SoulLogicTest {
         assertFalse(SoulLogic.magnetCanStrip(50000, 100000));
     }
     @Test void takeoverGate() {
+        // 1.6.9: sleeping is the only condition; no prior Possess needed.
         assertTrue(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, true));
+        assertTrue(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, false));
-        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
+        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, false));
+        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.TAKEOVER, true));
     }
     @Test void rewriteSleepEffectTicksAndGate() {
         // Santiago clarification (2026-12-28): Takeover recognises the
@@ -86,10 +89,12 @@ class SoulLogicTest {
         assertEquals(1200, SoulLogic.rewriteSleepTicks(60));
         assertEquals(0, SoulLogic.rewriteSleepTicks(0));
         assertEquals(0, SoulLogic.rewriteSleepTicks(-5));
-        // Gate: possessing + host under SLEEP effect, nothing else.
+        // Gate (1.6.9): target sleeping, nothing else; prior Possess
+        // is not required and already-in-Takeover exits instead.
         assertTrue(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, true));
+        assertTrue(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.POSSESS, false));
-        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, true));
+        assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.NONE, false));
         assertFalse(SoulLogic.canTakeover(SoulLogic.Phase.TAKEOVER, true));
     }
     @Test void convertOnlyOutsidePossession() {

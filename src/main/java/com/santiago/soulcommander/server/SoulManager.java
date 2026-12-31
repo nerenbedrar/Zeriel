@@ -72,7 +72,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Soul Commander engine v0.3.8, implemented from scratch against Tensura /
+ * Soul Commander engine v0.3.9 (Mas Tensura 1.6.9), implemented from scratch against Tensura /
  * ManasCore API signatures only (All Rights Reserved; no code/assets copied).
  *
  * Santiago's real-client test corrections (2026-12-28, superseding v0.3.0):
@@ -147,6 +147,26 @@ import java.util.concurrent.ConcurrentHashMap;
  * gains at target mastery), aura + angelic >40,000 body EP, target
  * player eliminated by death/respawn with no drop duplication.
  * Non-Majin/Chaos players get not-Majin feedback, touch kept.
+ *
+ * v0.3.9 Takeover no-limits fix (Izan playtest 2026-12-31: Possess
+ * and Revive fine; Takeover "expels me directly, doesn't possess like
+ * Tensura default"; design: no limits, possess anything once it is in
+ * sleep, inherit stats/skills, lose them when the body is lost):
+ * Takeover no longer requires prior Possess. Target is the possessed
+ * host while possessing, otherwise the living creature/player aimed
+ * at; the ONLY condition is that it is sleeping (active SLEEP effect
+ * from Rewrite/Sleep Mist/etc. OR Tensura Sleep Mode sleepModeTime>0).
+ * No EP/health/alignment/no_possession/boss/clone/spiritual limits.
+ * Entry is failure-atomic: if copying the body throws, everything
+ * borrowed is rolled back and the wielder stays where they were
+ * (still possessing the sleeping host, or standing in front of the
+ * target) instead of being expelled with the body half-consumed.
+ * While in Takeover the visible-body state (visible, physical,
+ * vulnerable, own camera) is re-asserted every second like Possess
+ * re-asserts its hidden state, so framework side effects cannot
+ * strand the wielder looking expelled. Exit/death/detach still
+ * restores the wielder's own stats/skills/pools/equipment: losing
+ * the body loses everything inherited from it.
  *
  * Safety contract: possession/takeover always exit cleanly (detach restores
  * camera/visibility/physics/host AI/stats/copied skills) on mode
@@ -484,14 +504,32 @@ public final class SoulManager {
         }
     }
 
-    /** Host is sleeping: active SLEEP effect (not Sleep Mode). */
+    /** Host has the active SLEEP effect (Rewrite / Sleep Mist / ...). */
     public static boolean hostHasSleepEffect(LivingEntity host) {
         return host != null && host.hasEffect(TensuraMobEffects.SLEEP);
     }
 
-    /** Consume the SLEEP effect once Takeover starts driving the body. */
+    /**
+     * Target is sleeping for Takeover (1.6.9, no limits): active SLEEP
+     * effect OR Tensura Sleep Mode (sleepModeTime > 0). Either one is
+     * enough, whatever put the target to sleep.
+     */
+    public static boolean targetIsSleeping(LivingEntity target) {
+        if (target == null) return false;
+        if (hostHasSleepEffect(target)) return true;
+        IExistence ex = existence(target);
+        return ex != null && ex.getSleepModeTime() > 0;
+    }
+
+    /** Consume the sleep state once Takeover starts driving the body. */
     private static void clearRewriteSleepEffect(LivingEntity host) {
-        if (host != null) host.removeEffect(TensuraMobEffects.SLEEP);
+        if (host == null) return;
+        host.removeEffect(TensuraMobEffects.SLEEP);
+        IExistence ex = existence(host);
+        if (ex != null && ex.getSleepModeTime() > 0) {
+            ex.setSleepModeTime(0);
+            ex.markDirty();
+        }
     }
 
     private static boolean toggleTakeover(ServerPlayer player) {
@@ -504,27 +542,72 @@ public final class SoulManager {
             msg(player, "tensura_soul_commander.message.takeover_end");
             return true;
         }
-        LivingEntity host = host(player);
-        // Gate is the active SLEEP effect only (Santiago, 2026-12-28):
-        // no Sleep Mode / sleepModeTime recognition, no Rewrite window.
-        if (!SoulLogic.canTakeover(s.phase, hostHasSleepEffect(host))) {
+        // 1.6.9 no limits (Izan, 2026-12-31): Takeover works directly
+        // on any sleeping target, no prior Possess required. While
+        // possessing, the host is the target; otherwise aim at it.
+        // Sleeping (SLEEP effect or Sleep Mode) is the ONLY condition:
+        // no EP/health/alignment/no_possession/boss/clone limits.
+        LivingEntity host = s.phase == SoulLogic.Phase.POSSESS
+                ? host(player)
+                : targetedLiving(player, SoulConfig.POSSESS_RANGE.get());
+        if (host == null) {
+            msg(player, "tensura_soul_commander.message.no_target");
+            return false;
+        }
+        if (!SoulLogic.canTakeover(s.phase, targetIsSleeping(host))) {
             msg(player, "tensura_soul_commander.message.takeover_needs_sleep");
             return false;
         }
-        // v0.3.7 (Santiago client test 1.6.4: "takeover still expels
-        // me... give me a physical body, all stats and skill and
-        // eliminate the original mob"): like Tensura Possession, the
-        // body is consumed and copied onto the player. Capture the
-        // wielder's own pools/equipment first for exit restoration.
+        // Like Tensura Possession, the body is consumed and copied onto
+        // the player: ALL stats/skills/pools/effects/equipment, no caps;
+        // losing the body (exit/death/detach) loses all of it again.
+        // Capture the wielder's own pools/equipment first for exit
+        // restoration and for rollback if entry fails halfway.
+        SoulLogic.Phase previousPhase = s.phase;
         saveTakeoverPools(player, s);
         saveEquipment(player, s);
         IExistence self = existence(player);
         s.origSpiritualForm = self != null && self.isSpiritualForm();
         Vec3 pos = host.position();
         float yRot = host.getYRot(), headRot = host.getYHeadRot(), xRot = host.getXRot();
+        try {
+            consumeTakeoverBody(player, host, s.copiedSkills, s.copiedEffects);
+        } catch (Throwable failure) {
+            // Failure-atomic entry: never expel the wielder with the
+            // body half-consumed. Roll back everything borrowed and
+            // stay exactly as before (possessing the sleeping host,
+            // or standing in front of the target).
+            SoulCommanderMod.LOGGER.error(
+                    "Takeover entry failed for {}; rolled back",
+                    player.getName().getString(), failure);
+            try { removeTakeoverStats(player); } catch (Throwable ignored) {}
+            try { removeCopiedSkills(player, s); } catch (Throwable ignored) {}
+            for (Holder<MobEffect> effect : s.copiedEffects) {
+                player.removeEffect(effect);
+            }
+            s.copiedEffects.clear();
+            restoreTakeoverPools(player, s);
+            restoreEquipment(player, s);
+            s.phase = previousPhase;
+            if (previousPhase == SoulLogic.Phase.POSSESS && host.isAlive()) {
+                s.hostId = host.getUUID();
+                player.setInvisible(true);
+                player.noPhysics = true;
+                player.setInvulnerable(true);
+                player.teleportTo(host.getX(), host.getY(), host.getZ());
+                syncPossessCamera(player, host, true);
+            } else {
+                s.hostId = null;
+                player.setInvisible(false);
+                player.noPhysics = false;
+                player.setInvulnerable(false);
+                syncPossessCamera(player, null, true);
+            }
+            msg(player, "tensura_soul_commander.message.takeover_failed");
+            return false;
+        }
         s.phase = SoulLogic.Phase.TAKEOVER;
-        s.hostId = null; // mob eliminated below; no host entity remains
-        consumeTakeoverBody(player, host, s.copiedSkills, s.copiedEffects);
+        s.hostId = null; // mob eliminated in consume; no host remains
         // The player IS the physical body now: visible, own camera with
         // free look, normal physics/collision. No host camera, no
         // invisibility, nothing left to expel the wielder from.
@@ -539,7 +622,7 @@ public final class SoulManager {
         player.fallDistance = 0;
         syncPossessCamera(player, null, true); // own camera again
         msg(player, "tensura_soul_commander.message.takeover");
-            return true;
+        return true;
     }
 
     /**
@@ -1096,6 +1179,16 @@ public final class SoulManager {
         }
         // TAKEOVER: player is the physical body; normal movement,
         // collision and camera. No host entity exists to track.
+        // Re-assert the visible-body state every second (1.6.9), like
+        // Possess re-asserts its hidden state, so a lost camera packet
+        // or framework side effect cannot leave the wielder looking
+        // expelled from a body they still own.
+        if (s.phase == SoulLogic.Phase.TAKEOVER && tick % 20 == 0) {
+            player.setInvisible(false);
+            player.noPhysics = false;
+            player.setInvulnerable(false);
+            syncPossessCamera(player, null, true);
+        }
         if (tick % 20 == 0) {
             spiritronMagnet(player, s);
         }
