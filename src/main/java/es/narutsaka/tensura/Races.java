@@ -297,10 +297,17 @@ public class Races {
             var cfg=io.github.manasmods.manascore.config.ConfigRegistry
                 .getConfig(io.github.manasmods.tensura.config.ReincarnationConfig.class);
             if(cfg==null) return;
-            // Todas las Unique de Narutsaka en el pool (nota general: elegir raza, libro,
-            // otherworlders por defecto). Las Ultimate quedan fuera del pool.
+            // Pool natural (empezar mundo/reencarnacion, skill/race/character reset
+            // scrolls y libro de uniques leen startingSkills/secondSkills): solo
+            // Unique CON efectos. Las vacias se BORRAN de las listas aunque una
+            // config guardada de versiones anteriores ya las trajera metidas;
+            // solo se consiguen por comandos o con su objeto. Ultimate fuera.
             if(cfg.Skills!=null){
-                for(String n:Skills.UNIQUE_IDS){ String sid=NarutsakaTensura.MODID+":"+n;
+                for(String n:Skills.EMPTY){ String sid=NarutsakaTensura.MODID+":"+n;
+                    if(cfg.Skills.startingSkills!=null) cfg.Skills.startingSkills.remove(sid);
+                    if(cfg.Skills.secondSkills!=null) cfg.Skills.secondSkills.remove(sid);
+                }
+                for(String n:Skills.POOL_UNIQUE){ String sid=NarutsakaTensura.MODID+":"+n;
                     if(cfg.Skills.startingSkills!=null&&!cfg.Skills.startingSkills.contains(sid))
                         cfg.Skills.startingSkills.add(sid);
                     if(cfg.Skills.secondSkills!=null&&!cfg.Skills.secondSkills.contains(sid))

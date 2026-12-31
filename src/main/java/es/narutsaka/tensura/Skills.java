@@ -18,9 +18,13 @@ public class Skills {
     public static final String[] NOTE_UNIQUE={"ace","ari","drew","grate"};
     /** Ultimate nuevas SIN efectos todavia. */
     public static final String[] EMPTY_ULTIMATE={"izan","kumoko","orochi"};
-    /** Todas las Unique van al pool de reencarnacion/elegir raza/libro (nota general de Izan).
-        Las Ultimate NO van a ese pool. */
+    /** Todas las Unique (para items/comandos). */
     public static final String[] UNIQUE_IDS=concat(OLD_UNIQUE,EMPTY_UNIQUE,NOTE_UNIQUE,new String[]{"soul_commander"});
+    /** Pool de obtencion natural (reencarnacion al empezar, skill/race/character
+        reset scrolls, libro de uniques, otherworlders): SOLO Unique con efectos.
+        Las vacias (EMPTY_UNIQUE) quedan fuera: solo por comandos o su objeto.
+        Las Ultimate tampoco van a ese pool. (Izan, 2026-12-31) */
+    public static final String[] POOL_UNIQUE=concat(OLD_UNIQUE,NOTE_UNIQUE,new String[]{"soul_commander"});
     public static final Set<String> EMPTY=new HashSet<>(Arrays.asList(concat(EMPTY_UNIQUE,EMPTY_ULTIMATE)));
     static String[] concat(String[]... parts){
         List<String> out=new ArrayList<>(); for(String[] p:parts) out.addAll(Arrays.asList(p));
