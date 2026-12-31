@@ -35,5 +35,9 @@
   "tensura_soul_commander.message.flight_on": "Angelic wings spread: flight on.",
   "tensura_soul_commander.message.flight_off": "Angelic wings fold: flight off.",
   "tensura_soul_commander.message.purify_not_majin": "Purifying Touch: not a Majin/Chaos being (alignment %s, original %s). Touch kept.",
-  "tensura_soul_commander.message.purify_blocked": "Purifying Touch blocked: the hit dealt no damage to %s (physical protection). Touch kept."
+  "tensura_soul_commander.message.purify_blocked": "Purifying Touch blocked: the hit dealt no damage to %s (physical protection). Touch kept.",
+  "tensura_soul_commander.skill.mode.soul_commander.spiritron_magnet": "Spiritron Magnet",
+  "tensura_soul_commander.message.takeover_ep_too_high": "Soul Commander: Takeover blocked: its total EP (%s) is not below 50%% of your total EP (%s).",
+  "tensura_soul_commander.message.magnet_on": "Soul Commander: Spiritron Magnet ON.",
+  "tensura_soul_commander.message.magnet_off": "Soul Commander: Spiritron Magnet OFF."
 }

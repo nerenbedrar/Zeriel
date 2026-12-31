@@ -327,6 +327,7 @@ public final class SoulManager {
                 case SoulCommanderSkill.MODE_SUGGESTION -> suggestion(player);
                 case SoulCommanderSkill.MODE_PURIFYING_TOUCH -> purifyingTouch(player);
                 case SoulCommanderSkill.MODE_CONVERT -> convert(player);
+                case SoulCommanderSkill.MODE_MAGNET -> toggleMagnet(player);
                 default -> {
                     msg(player, "tensura_soul_commander.message.unknown_mode", mode);
                     yield false;
@@ -557,6 +558,16 @@ public final class SoulManager {
         }
         if (!SoulLogic.canTakeover(s.phase, targetIsSleeping(host))) {
             msg(player, "tensura_soul_commander.message.takeover_needs_sleep");
+            return false;
+        }
+        // EP condition (Izan, 2026-12-31 23:40): besides sleeping
+        // (Rewrite), the creature's total EP must be below 50% of
+        // the wielder's total EP, or Takeover is blocked.
+        double targetTotalEp = EnergyHelper.getMaxEP(host);
+        double wielderTotalEp = EnergyHelper.getMaxEP(player);
+        if (!SoulLogic.takeoverEpAllowed(targetTotalEp, wielderTotalEp)) {
+            msg(player, "tensura_soul_commander.message.takeover_ep_too_high",
+                    (long) targetTotalEp, (long) wielderTotalEp);
             return false;
         }
         // Like Tensura Possession, the body is consumed and copied onto
@@ -1264,9 +1275,28 @@ public final class SoulManager {
         }
     }
 
+    /** Spiritron magnet toggle (mode 7, Izan 2026-12-31): default ON
+     *  as before; stored per player so it survives relog. The magnet
+     *  is the death aura: it steals aura/magicules from weaker beings
+     *  around, and beings drained dry die. It is NOT holy damage:
+     *  holy only repeats attacks the wielder already landed. */
+    public static boolean magnetEnabled(LivingEntity entity) {
+        return !entity.getPersistentData().getBoolean("soul_commander_magnet_off");
+    }
+
+    private static boolean toggleMagnet(ServerPlayer player) {
+        boolean nowOff = magnetEnabled(player);
+        player.getPersistentData().putBoolean("soul_commander_magnet_off", nowOff);
+        msg(player, nowOff
+                ? "tensura_soul_commander.message.magnet_off"
+                : "tensura_soul_commander.message.magnet_on");
+        return true;
+    }
+
     /** Magnet: only in control/incarnated/takeover states (takeover or angelic form). */
     private static void spiritronMagnet(ServerPlayer player, State s) {
-        boolean active = s.phase == SoulLogic.Phase.TAKEOVER || isAngelic(player);
+        boolean active = magnetEnabled(player)
+                && (s.phase == SoulLogic.Phase.TAKEOVER || isAngelic(player));
         if (!active) return;
         IExistence self = existence(player);
         if (self == null) return;

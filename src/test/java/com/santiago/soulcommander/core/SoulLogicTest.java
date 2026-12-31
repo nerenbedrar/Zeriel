@@ -204,4 +204,12 @@ class SoulLogicTest {
         assertTrue(SoulLogic.shouldCopyResistance(0.5));
         assertTrue(SoulLogic.shouldCopyResistance(100));
     }
+
+    @Test void takeoverNeedsBelowHalfEp() {
+        // Izan 2026-12-31 23:40: sleeping AND target EP < 50% of wielder.
+        assertTrue(SoulLogic.takeoverEpAllowed(499, 1000));
+        assertFalse(SoulLogic.takeoverEpAllowed(500, 1000));
+        assertFalse(SoulLogic.takeoverEpAllowed(900, 1000));
+        assertFalse(SoulLogic.takeoverEpAllowed(0, 0));
+    }
 }

@@ -249,11 +249,18 @@ public final class SoulLogic {
      * effect, and that effect alone is what Takeover recognises.
      */
     public static boolean canTakeover(Phase phase, boolean targetSleeping) {
-        // Izan playtest 2026-12-31 (1.6.9): no limits. Any sleeping
-        // target can be taken over directly, with or without prior
-        // Possess; the only closed state is already being in Takeover
-        // (activating then exits instead).
         return phase != Phase.TAKEOVER && targetSleeping;
+    }
+
+    /**
+     * Takeover EP condition (Izan, 2026-12-31 23:40, 1.6.12):
+     * Possess/Suggestion/Rewrite work on any creature, but Takeover
+     * additionally needs the sleeping creature's total EP to be
+     * BELOW 50% of the wielder's total EP. At or above 50% it is
+     * blocked.
+     */
+    public static boolean takeoverEpAllowed(double targetTotalEp, double wielderTotalEp) {
+        return wielderTotalEp > 0 && targetTotalEp < wielderTotalEp * 0.5;
     }
 
     /** Rewrite SLEEP-effect duration in ticks from configured seconds. */

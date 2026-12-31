@@ -85,3 +85,4 @@ que los efectos funcionen en juego.
 
 - 1.6.11: skills vacias fuera de obtencion natural (solo comandos u objeto).
 - 1.6.12: Soul Commander: poseer/TakeOver ya no hereda EP ni aura/magiculas (solo stats del cuerpo, vida, vida espiritual y skills); aura con cap duro al 100% en iman de espiritrones, Convert y Purifying Touch, con clamp cada segundo; resistencias solo si la criatura las tiene de verdad (mastery > 0), un salmon no da ninguna.
+- 1.6.12 (extra): TakeOver exige ademas EP total de la criatura por debajo del 50% del EP total del usuario (dormida con Rewrite no basta). El aura de muerte es el iman de espiritrones robando aura/magiculas (no dano Holy; Holy solo repite ataques acertados en forma angelica): nuevo modo 7 Iman de Espiritrones para activarlo/desactivarlo, activado por defecto.

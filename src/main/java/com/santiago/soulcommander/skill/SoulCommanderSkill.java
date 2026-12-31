@@ -25,9 +25,10 @@ public class SoulCommanderSkill extends Skill {
     public static final int MODE_SUGGESTION = 3;
     public static final int MODE_PURIFYING_TOUCH = 4;
     public static final int MODE_CONVERT = 5;
+    public static final int MODE_MAGNET = 6;
 
     private static final String[] MODE_IDS = {
-            "possess", "rewrite", "takeover", "suggestion", "purifying_touch", "convert"
+            "possess", "rewrite", "takeover", "suggestion", "purifying_touch", "convert", "spiritron_magnet"
     };
 
     public SoulCommanderSkill() {
