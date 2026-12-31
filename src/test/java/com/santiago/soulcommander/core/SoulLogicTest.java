@@ -189,4 +189,19 @@ class SoulLogicTest {
         assertFalse(SoulLogic.suggestionBlocksAttacks(SoulLogic.Suggestion.AGGRESSIVE));
         assertFalse(SoulLogic.suggestionBlocksAttacks(null));
     }
+
+    @Test void auraNeverPassesCap() {
+        // Izan 2026-12-31: aura hard-capped at 100% however much absorbed.
+        assertEquals(100.0, SoulLogic.cappedAura(90, 50, 100));
+        assertEquals(100.0, SoulLogic.cappedAura(100, 100000, 100));
+        assertEquals(95.0, SoulLogic.cappedAura(90, 5, 100));
+        assertEquals(100.0, SoulLogic.clampAuraToCap(250, 100));
+        assertEquals(40.0, SoulLogic.clampAuraToCap(40, 100));
+    }
+    @Test void onlyRealResistancesCopied() {
+        // Salmon case: placeholder resistances at mastery 0 not copied.
+        assertFalse(SoulLogic.shouldCopyResistance(0));
+        assertTrue(SoulLogic.shouldCopyResistance(0.5));
+        assertTrue(SoulLogic.shouldCopyResistance(100));
+    }
 }

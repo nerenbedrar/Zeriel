@@ -14,6 +14,7 @@ import io.github.manasmods.tensura.ability.SkillHelper;
 import io.github.manasmods.tensura.data.TensuraRaceTags;
 import io.github.manasmods.tensura.ability.SkillUtils;
 import io.github.manasmods.tensura.ability.skill.Skill;
+import io.github.manasmods.tensura.ability.skill.resist.ResistSkill;
 import io.github.manasmods.tensura.ability.subclass.ICloning;
 import io.github.manasmods.tensura.damage.TensuraDamageTypes;
 import io.github.manasmods.tensura.entity.human.CloneEntity;
@@ -882,23 +883,37 @@ public final class SoulManager {
         }
     }
 
-    /** Copy the consumed body's energy maxima + current pools. */
+    /**
+     * Copy ONLY the body's spiritual health (Izan playtest,
+     * 2026-12-31): possessing/taking over gives the body's stats,
+     * health, spiritual health and skills, but NEVER its EP. Aura
+     * and magicule pools (and their maxima, from which EP derives)
+     * stay the wielder's own, so the creature's EP is not inherited
+     * in any form. The wielder's pools are still saved/restored on
+     * exit so spiritual health returns to their own value.
+     */
     private static void applyBodyPools(LivingEntity driver, LivingEntity host) {
         IExistence self = existence(driver);
         IExistence body = existence(host);
         if (self == null || body == null) return;
         try {
-            EnergyHelper.setBaseMaxEP(driver, EnergyHelper.getBaseMaxEP(host));
-            EnergyHelper.setMaxAura(driver, EnergyHelper.getMaxAura(host));
-            EnergyHelper.setMaxMagicule(driver, EnergyHelper.getMaxMagicule(host));
-            self.setEP(body.getEP());
-            self.setAura(body.getAura());
-            self.setMagicule(body.getMagicule());
             self.setSpiritualHealth(body.getSpiritualHealth());
             self.markDirty();
         } catch (Throwable th) {
             SoulCommanderMod.LOGGER.error("Could not inherit takeover pools", th);
         }
+    }
+
+    /**
+     * Add aura with the hard 100% cap (Izan, 2026-12-31): aura must
+     * never pass max aura however much is absorbed, or insanity
+     * kills the wielder. Excess is not gained.
+     */
+    private static void addAuraCapped(LivingEntity entity, IExistence ex, double gain) {
+        if (ex == null || gain <= 0) return;
+        ex.setAura(SoulLogic.cappedAura(ex.getAura(), gain,
+                EnergyHelper.getMaxAura(entity)));
+        ex.markDirty();
     }
 
     private static void restoreTakeoverPools(ServerPlayer player, State s) {
@@ -986,6 +1001,12 @@ public final class SoulManager {
             if (id != null && id.getNamespace().equals("tensura")
                     && (id.getPath().equals("possession")
                     || id.getPath().equals("possession_magic"))) continue;
+            // Resistances only if the body really has them (Izan,
+            // 2026-12-31): Tensura registers every resistance at
+            // mastery 0 on every creature (salmon included); those
+            // placeholders are not copied. Mastery > 0 = real.
+            if (skill instanceof ResistSkill
+                    && !SoulLogic.shouldCopyResistance(instance.getMastery())) continue;
             if (SkillUtils.hasSkill(player, skill)) continue;
             try {
                 if (SkillHelper.learnSkill(player, skill)) {
@@ -1098,9 +1119,13 @@ public final class SoulManager {
         if (player.isShiftKeyDown()) {
             // magicules -> spiritrons -> aura (holy power)
             double amount = SoulLogic.conversionAmount(ex.getMagicule(), chunk);
+            // Hard aura cap: never convert past 100% max aura, and
+            // do not spend magicules that would overflow it.
+            double room = Math.max(0, EnergyHelper.getMaxAura(player) - ex.getAura());
+            amount = Math.min(amount, room * SoulConfig.AURA_TO_MAGICULE_RATE.get());
             if (amount <= 0) { msg(player, "tensura_soul_commander.message.no_magicules"); return false; }
             ex.setMagicule(ex.getMagicule() - amount);
-            ex.setAura(ex.getAura() + amount / SoulConfig.AURA_TO_MAGICULE_RATE.get());
+            addAuraCapped(player, ex, amount / SoulConfig.AURA_TO_MAGICULE_RATE.get());
             msg(player, "tensura_soul_commander.message.converted_magicules", (long) amount);
         } else {
             // aura (holy power) -> spiritrons -> magicules
@@ -1224,6 +1249,17 @@ public final class SoulManager {
             syncPossessCamera(player, null, true);
         }
         if (tick % 20 == 0) {
+            // Safety clamp (Izan, 2026-12-31): aura can never sit
+            // above 100% of max aura, whatever raised it.
+            IExistence self = existence(player);
+            if (self != null) {
+                double capped = SoulLogic.clampAuraToCap(self.getAura(),
+                        EnergyHelper.getMaxAura(player));
+                if (capped != self.getAura()) {
+                    self.setAura(capped);
+                    self.markDirty();
+                }
+            }
             spiritronMagnet(player, s);
         }
     }
@@ -1234,6 +1270,9 @@ public final class SoulManager {
         if (!active) return;
         IExistence self = existence(player);
         if (self == null) return;
+        // Aura already at the 100% cap: stealing more would only
+        // overflow into insanity, so the magnet does nothing.
+        if (self.getAura() >= EnergyHelper.getMaxAura(player)) return;
         int radius = SoulConfig.MAGNET_RADIUS.get();
         double drain = SoulConfig.MAGNET_DRAIN_PER_SECOND.get();
         if (drain <= 0) return;
@@ -1258,8 +1297,9 @@ public final class SoulManager {
             stripped++;
         }
         if (gained > 0) {
-            self.setAura(self.getAura() + gained);
-            self.markDirty();
+            // Hard 100% cap: spiritron stealing can never overflow
+            // aura into insanity, however much is absorbed.
+            addAuraCapped(player, self, gained);
         }
     }
 
@@ -1408,8 +1448,7 @@ public final class SoulManager {
         IExistence self = existence(player);
         double auraGain = SoulLogic.auraGainFromPurification(ep, SoulConfig.PURIFY_AURA_RATIO.get());
         if (self != null && auraGain > 0) {
-            self.setAura(self.getAura() + auraGain);
-            self.markDirty();
+            addAuraCapped(player, self, auraGain);
         }
         boolean angelic = SoulLogic.unlocksAngelicForm(ep, SoulConfig.ANGELIC_EP_THRESHOLD.get());
         if (angelic && grantAngelicForm(player)) {

@@ -84,3 +84,4 @@ Arranque y jugabilidad en el modpack completo en el PC de Izan. Compilar no prue
 que los efectos funcionen en juego.
 
 - 1.6.11: skills vacias fuera de obtencion natural (solo comandos u objeto).
+- 1.6.12: Soul Commander: poseer/TakeOver ya no hereda EP ni aura/magiculas (solo stats del cuerpo, vida, vida espiritual y skills); aura con cap duro al 100% en iman de espiritrones, Convert y Purifying Touch, con clamp cada segundo; resistencias solo si la criatura las tiene de verdad (mastery > 0), un salmon no da ninguna.

@@ -208,6 +208,35 @@ public final class SoulLogic {
         return step;
     }
 
+    /**
+     * Hard aura cap (Izan playtest, 2026-12-31): aura can NEVER pass
+     * 100% of max aura, however much is absorbed (spiritron magnet,
+     * Convert, Purifying Touch). Overflowing aura gives insanity and
+     * kills the wielder in Tensura, so every aura gain is clamped to
+     * the cap and excess is simply not gained.
+     */
+    public static double cappedAura(double currentAura, double gain, double maxAura) {
+        if (maxAura <= 0) return Math.max(0, currentAura);
+        return Math.max(0, Math.min(maxAura, currentAura + Math.max(0, gain)));
+    }
+
+    /** Aura clamped to the 100% cap, for the per-second safety clamp. */
+    public static double clampAuraToCap(double currentAura, double maxAura) {
+        return cappedAura(currentAura, 0, maxAura);
+    }
+
+    /**
+     * Resistance skills copied on Takeover (Izan playtest, 2026-12-31):
+     * Tensura registers every resistance skill on every creature
+     * (a salmon included) at mastery 0, so copying the learned list
+     * verbatim tried to grant ALL resistances. Only a resistance the
+     * body really has counts: mastery above 0. No real resistance,
+     * no resistance copied.
+     */
+    public static boolean shouldCopyResistance(double mastery) {
+        return mastery > 0;
+    }
+
     /** Spiritron magnet only strips beings weaker than the wielder. */
     public static boolean magnetCanStrip(double wielderEp, double targetEp) {
         return targetEp < wielderEp;
