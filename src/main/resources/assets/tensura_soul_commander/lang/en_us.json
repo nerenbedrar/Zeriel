@@ -15,7 +15,7 @@
   "tensura_soul_commander.message.rewritten": "The host's soul is rewritten to sleep. You stay inside it; Takeover is now possible.",
   "tensura_soul_commander.message.takeover": "Takeover complete. The original body is gone; its stats and skills are yours. Activate Takeover again to restore your own.",
   "tensura_soul_commander.message.takeover_end": "Takeover ended. Your own stats, skills and pools are restored.",
-  "tensura_soul_commander.message.takeover_needs_sleep": "Soul Commander: Takeover needs the possessed host sleeping under the Sleep effect first.",
+  "tensura_soul_commander.message.takeover_needs_sleep": "Soul Commander: Takeover blocked: the target is NOT asleep. Sleeping is the requirement; put it to sleep first.",
   "tensura_soul_commander.message.suggestion_passive": "Suggestion: passive",
   "tensura_soul_commander.message.suggestion_aggressive": "Suggestion: aggressive",
   "tensura_soul_commander.message.purifying_ready": "Purifying Touch active for %ss. Land a physical hit on a Majin.",

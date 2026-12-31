@@ -642,7 +642,11 @@ public final class SoulManager {
     public static int consumeTakeoverBody(LivingEntity driver, LivingEntity host,
                                           List<ManasSkill> copiedSkillsOut,
                                           List<Holder<MobEffect>> copiedEffectsOut) {
-        clearRewriteSleepEffect(host);
+        try {
+            clearRewriteSleepEffect(host);
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not clear sleep state", t);
+        }
         // Capture every host skill id before copying: a consumed player
         // body must respawn without them (no duplication while the
         // wielder carries the body), even skills the wielder already had.
@@ -655,23 +659,53 @@ public final class SoulManager {
         } catch (Throwable t) {
             SoulCommanderMod.LOGGER.error("Could not list host skills for takeover", t);
         }
-        int applied = applyTakeoverStats(driver, host);
-        applyBodyPools(driver, host);
-        copyBodySkills(driver, host, copiedSkillsOut);
-        for (MobEffectInstance effect : new ArrayList<>(host.getActiveEffects())) {
-            if (effect.is(TensuraMobEffects.SLEEP)) continue;
-            if (driver.hasEffect(effect.getEffect())) continue;
-            driver.addEffect(new MobEffectInstance(effect));
-            copiedEffectsOut.add(effect.getEffect());
+        // 1.6.10 (Izan, 2026-12-31): sleeping IS the requirement and
+        // the gate already passed; a failure in one copy step must not
+        // abort the whole Takeover and report back as if sleeping
+        // were the problem. Each step is guarded and logged; whatever
+        // could be inherited is inherited and the body is consumed.
+        int applied = 0;
+        try {
+            applied = applyTakeoverStats(driver, host);
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not inherit stats", t);
         }
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            ItemStack stack = host.getItemBySlot(slot);
-            if (!stack.isEmpty()) driver.setItemSlot(slot, stack.copy());
+        try {
+            applyBodyPools(driver, host);
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not inherit pools", t);
         }
-        IExistence self = existence(driver);
-        if (self != null) {
-            self.setSpiritualForm(false);
-            self.markDirty();
+        try {
+            copyBodySkills(driver, host, copiedSkillsOut);
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not inherit skills", t);
+        }
+        try {
+            for (MobEffectInstance effect : new ArrayList<>(host.getActiveEffects())) {
+                if (effect.is(TensuraMobEffects.SLEEP)) continue;
+                if (driver.hasEffect(effect.getEffect())) continue;
+                driver.addEffect(new MobEffectInstance(effect));
+                copiedEffectsOut.add(effect.getEffect());
+            }
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not inherit effects", t);
+        }
+        try {
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                ItemStack stack = host.getItemBySlot(slot);
+                if (!stack.isEmpty()) driver.setItemSlot(slot, stack.copy());
+            }
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not inherit equipment", t);
+        }
+        try {
+            IExistence self = existence(driver);
+            if (self != null) {
+                self.setSpiritualForm(false);
+                self.markDirty();
+            }
+        } catch (Throwable t) {
+            SoulCommanderMod.LOGGER.error("Takeover: could not clear spiritual form", t);
         }
         SUGGESTIONS.remove(host.getUUID());
         if (host instanceof ServerPlayer hostPlayer) {

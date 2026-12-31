@@ -301,7 +301,7 @@
   "tensura_soul_commander.message.rewritten": "The host's soul is rewritten to sleep. You stay inside it; Takeover is now possible.",
   "tensura_soul_commander.message.takeover": "Takeover complete. The creature is gone; its body, stats and skills are yours. Activate Takeover again to restore your own.",
   "tensura_soul_commander.message.takeover_end": "Takeover ended. Your own stats, skills and pools are restored.",
-  "tensura_soul_commander.message.takeover_needs_sleep": "Soul Commander: Takeover needs the target asleep first (Sleep effect or Sleep Mode). Aim at a sleeping creature or player, or Rewrite your possessed host to sleep.",
+  "tensura_soul_commander.message.takeover_needs_sleep": "Soul Commander: Takeover blocked: the target is NOT asleep. Sleeping (Sleep effect or Sleep Mode) is the requirement; put it to sleep first.",
   "tensura_soul_commander.message.suggestion_passive": "Suggestion: passive",
   "tensura_soul_commander.message.suggestion_aggressive": "Suggestion: aggressive",
   "tensura_soul_commander.message.purifying_ready": "Purifying Touch active for %ss. Land a physical hit on a Majin.",
@@ -335,5 +335,5 @@
   "narutsaka_tensura.skill.mode.zeriel.mode7": "Blessing",
   "narutsaka_tensura.skill.zeriel.mode.8": "Portal home",
   "narutsaka_tensura.skill.mode.zeriel.mode8": "Portal home",
-  "tensura_soul_commander.message.takeover_failed": "Soul Commander: Takeover failed and was rolled back; nothing was consumed. The target is still asleep: try again."
+  "tensura_soul_commander.message.takeover_failed": "Soul Commander: Takeover hit an internal error and was rolled back; nothing was consumed. Sleeping was not the problem; check the server log."
 }

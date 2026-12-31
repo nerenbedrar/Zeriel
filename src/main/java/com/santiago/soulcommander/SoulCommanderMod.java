@@ -52,7 +52,9 @@ public class SoulCommanderMod {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("4");
+        // 1.6.10: optional, same reason as the command-screen channels:
+        // never kick a client over a missing channel on the server.
+        PayloadRegistrar registrar = event.registrar("4").optional();
         registrar.playToClient(SoulPayloads.WingsSync.TYPE, SoulPayloads.WingsSync.CODEC,
                 (payload, context) -> {
                     if (FMLEnvironment.dist == Dist.CLIENT) {

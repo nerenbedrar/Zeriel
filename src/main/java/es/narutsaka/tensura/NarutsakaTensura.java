@@ -31,7 +31,11 @@ public class NarutsakaTensura {
     /** Interfaz de comandos Nikola/Math (1.6.7), protocolo propio "1". */
     private static void registerPayloads(
             net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event){
-        var registrar=event.registrar("1");
+        // 1.6.10: optional so a server without these channels (or an
+        // older jar in its mods folder) does not kick the client with
+        // "channel missing on the server side"; registered on both
+        // sides, handlers already dist-guarded.
+        var registrar=event.registrar("1").optional();
         registrar.playToClient(es.narutsaka.tensura.network.CommandPayloads.OpenScreen.TYPE,
             es.narutsaka.tensura.network.CommandPayloads.OpenScreen.CODEC,(payload,ctx)->{
                 if(net.neoforged.fml.loading.FMLEnvironment.dist

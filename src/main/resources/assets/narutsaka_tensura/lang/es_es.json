@@ -301,7 +301,7 @@
   "tensura_soul_commander.message.rewritten": "El alma del huesped queda reescrita para dormir. Te quedas dentro; Takeover ya es posible.",
   "tensura_soul_commander.message.takeover": "Takeover completo. La criatura ya no esta; su cuerpo, stats y skills son tuyos. Reactiva Takeover para restaurar lo tuyo.",
   "tensura_soul_commander.message.takeover_end": "Takeover terminado. Tus stats, skills y pools quedan restaurados.",
-  "tensura_soul_commander.message.takeover_needs_sleep": "Soul Commander: Takeover necesita el objetivo dormido primero (efecto Sleep o Sleep Mode). Apunta a una criatura o jugador dormido, o duerme a tu huesped poseido con Rewrite.",
+  "tensura_soul_commander.message.takeover_needs_sleep": "Soul Commander: Takeover bloqueado: el objetivo NO esta dormido. Dormido (efecto Sleep o Sleep Mode) es el requisito; duermelo primero.",
   "tensura_soul_commander.message.suggestion_passive": "Sugerencia: pasivo",
   "tensura_soul_commander.message.suggestion_aggressive": "Sugerencia: agresivo",
   "tensura_soul_commander.message.purifying_ready": "Purifying Touch activo %ss. Acierta un golpe fisico a un Majin.",
@@ -335,5 +335,5 @@
   "narutsaka_tensura.skill.mode.zeriel.mode7": "Bendicion",
   "narutsaka_tensura.skill.zeriel.mode.8": "Portal a casa",
   "narutsaka_tensura.skill.mode.zeriel.mode8": "Portal a casa",
-  "tensura_soul_commander.message.takeover_failed": "Soul Commander: Takeover fallo y se deshizo; no se consumio nada. El objetivo sigue dormido: intentalo otra vez."
+  "tensura_soul_commander.message.takeover_failed": "Soul Commander: Takeover tuvo un error interno y se deshizo; no se consumio nada. Dormido no era el problema; mira el log del servidor."
 }
