@@ -69,6 +69,20 @@ public class SoulCommanderMod {
                         });
                     }
                 });
+        registrar.playToClient(SoulPayloads.AlcmionSync.TYPE, SoulPayloads.AlcmionSync.CODEC,
+                (payload, context) -> {
+                    if (FMLEnvironment.dist == Dist.CLIENT) {
+                        context.enqueueWork(() -> {
+                            try {
+                                Class.forName("com.santiago.soulcommander.client.SoulClient")
+                                        .getMethod("onAlcmionSync", SoulPayloads.AlcmionSync.class)
+                                        .invoke(null, payload);
+                            } catch (ReflectiveOperationException e) {
+                                LOGGER.error("Failed to sync Alcmion form", e);
+                            }
+                        });
+                    }
+                });
         registrar.playToClient(SoulPayloads.PossessCamera.TYPE, SoulPayloads.PossessCamera.CODEC,
                 (payload, context) -> {
                     if (FMLEnvironment.dist == Dist.CLIENT) {

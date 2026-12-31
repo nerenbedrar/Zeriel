@@ -1467,6 +1467,18 @@ public final class SoulManager {
     private static void purify(ServerPlayer player, LivingEntity majin) {
         if (!isMajin(majin)) return; // never purify/grant from non-Majin/Chaos
         double ep = purificationEp(majin); // before elimination, body EP
+        // Absorb gate (Izan, 2026-12-31 23:42): only absorbs if the
+        // creature is 25%+ weaker in EP (<=75% of wielder total EP).
+        // Stronger than that: no absorption, massive spiritual damage.
+        double wielderTotalEp = EnergyHelper.getMaxEP(player);
+        if (!SoulLogic.purifyAbsorbs(EnergyHelper.getMaxEP(majin), wielderTotalEp)) {
+            float dmg = (float) Math.max(100.0, majin.getMaxHealth() * 0.25);
+            majin.hurt(majin.damageSources().source(
+                    TensuraDamageTypes.SOUL_SCATTER, player), dmg);
+            msg(player, "tensura_soul_commander.message.purify_too_strong",
+                    (long) EnergyHelper.getMaxEP(majin), (long) wielderTotalEp, (long) dmg);
+            return;
+        }
         // Grant ALL skills; ULTIMATE skills are stolen (Santiago,
         // 2026-12-28): removed from the target, wielder gains them at
         // the target's mastery. A purified player respawns without the
@@ -1604,6 +1616,21 @@ public final class SoulManager {
         if (!enable) player.fallDistance = 0;
     }
 
+    /** Alcmion black wings/golden apple/deer horns sync (1.6.12):
+     *  visible while the player has the iraklis (Alcmion) skill. */
+    public static void syncAlcmion(ServerPlayer player) {
+        boolean has = false;
+        try {
+            var skill = SkillAPI.getSkillRegistry().get(
+                    ResourceLocation.fromNamespaceAndPath(MODID_ALCMION, "iraklis"));
+            has = skill != null && SkillUtils.hasSkill(player, skill);
+        } catch (Throwable ignored) {}
+        PacketDistributor.sendToAllPlayers(
+                new SoulPayloads.AlcmionSync(player.getUUID(), has));
+    }
+
+    private static final String MODID_ALCMION = "narutsaka_tensura";
+
     public static void syncWings(ServerPlayer player) {
         PacketDistributor.sendToAllPlayers(new SoulPayloads.WingsSync(player.getUUID(), isAngelic(player)));
     }
@@ -1654,6 +1681,32 @@ public final class SoulManager {
     }
 
     private static void onLivingDeath(LivingDeathEvent event) {
+        // Soul form on death (Izan, 2026-12-31, 1.6.12): with Soul
+        // Commander mastered, death turns you into a soul directly
+        // instead of dying, unless killed by spiritual damage
+        // (Soul Scatter), which kills for real.
+        if (event.getEntity() instanceof ServerPlayer dying
+                && hasSoulCommander(dying)
+                && !event.getSource().is(TensuraDamageTypes.SOUL_SCATTER)) {
+            boolean mastered = false;
+            try {
+                mastered = SkillAPI.getSkillsFrom(dying)
+                        .getSkill(SoulCommanderMod.SOUL_COMMANDER.get())
+                        .map(ManasSkillInstance::isMastered).orElse(false);
+            } catch (Throwable ignored) {}
+            if (mastered) {
+                event.setCanceled(true);
+                forceDetach(dying, false);
+                dying.setHealth(Math.max(1.0f, dying.getMaxHealth() * 0.2f));
+                IExistence ex = existence(dying);
+                if (ex != null) { ex.setSpiritualForm(true); ex.markDirty(); }
+                dying.setInvisible(true);
+                dying.noPhysics = true;
+                dying.setInvulnerable(true);
+                msg(dying, "tensura_soul_commander.message.soul_form_death");
+                return;
+            }
+        }
         // Host died (mob or player): the soul does not follow a respawn.
         detachWieldersPossessing(event.getEntity().getServer(),
                 event.getEntity().getUUID());
@@ -1704,6 +1757,7 @@ public final class SoulManager {
                         new SoulPayloads.WingsSync(online.getUUID(), isAngelic(online)));
             }
             syncWings(player);
+            syncAlcmion(player);
             if (isAngelic(player) && !raceHasCreativeFlight(player)
                     && player.getPersistentData().getBoolean("soul_commander_flying")
                     && !player.isCreative() && !player.isSpectator()) {

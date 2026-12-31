@@ -40,5 +40,7 @@
   "tensura_soul_commander.message.takeover_ep_too_high": "Soul Commander: Takeover blocked: its total EP (%s) is not below 50%% of your total EP (%s).",
   "tensura_soul_commander.message.magnet_on": "Soul Commander: Spiritron Magnet ON.",
   "tensura_soul_commander.message.magnet_off": "Soul Commander: Spiritron Magnet OFF.",
-  "tensura_soul_commander.message.purify_unique_needs_mastery": "Soul Commander: %s Unique skill(s) NOT gained: Purifying Touch only grants Unique skills once Soul Commander is mastered."
+  "tensura_soul_commander.message.purify_unique_needs_mastery": "Soul Commander: %s Unique skill(s) NOT gained: Purifying Touch only grants Unique skills once Soul Commander is mastered.",
+  "tensura_soul_commander.message.purify_too_strong": "Soul Commander: too strong to absorb (EP %s > 75%% of yours %s): massive spiritual damage (%s), no absorption.",
+  "tensura_soul_commander.message.soul_form_death": "Soul Commander: mastered, so death makes you a soul instead. Only spiritual damage truly kills you."
 }

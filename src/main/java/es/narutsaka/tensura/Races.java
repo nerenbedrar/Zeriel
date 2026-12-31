@@ -317,10 +317,25 @@ public class Races {
             if(cfg.Races==null) return;
             for(String base:BASE_RACES){
                 String id=NarutsakaTensura.MODID+":"+base;
-                for(var list:new java.util.List[]{cfg.Races.startingRaces,cfg.Races.randomRaces,
-                        cfg.Races.reincarnationRaces,cfg.Races.reincarnationRandomRaces,
-                        cfg.Races.reincarnationRacesMastered,cfg.Races.reincarnationRandomRacesMastered})
+                // Eleccion si, random no para Orochi (Izan, 1.6.12):
+                // fuera de listas aleatorias, dentro de las de eleccion.
+                for(var list:new java.util.List[]{cfg.Races.startingRaces,
+                        cfg.Races.reincarnationRaces,cfg.Races.reincarnationRacesMastered})
                     if(list!=null&&!list.contains(id)) list.add(id);
+                if(!base.equals("orochi"))
+                    for(var list:new java.util.List[]{cfg.Races.randomRaces,
+                            cfg.Races.reincarnationRandomRaces,cfg.Races.reincarnationRandomRacesMastered})
+                        if(list!=null&&!list.contains(id)) list.add(id);
+            }
+            // Orochi y Ookamigumo nunca aleatorias al empezar/reset
+            // (Izan, 1.6.12): borrarlas de listas random aunque una
+            // config guardada las trajera; Ookamigumo sigue siendo
+            // evolucion de Arana y Orochi elegible/comando.
+            for(String n:new String[]{"orochi","ookamigumo"}){
+                String id=NarutsakaTensura.MODID+":"+n;
+                for(var list:new java.util.List[]{cfg.Races.randomRaces,
+                        cfg.Races.reincarnationRandomRaces,cfg.Races.reincarnationRandomRacesMastered})
+                    if(list!=null) list.remove(id);
             }
         }catch(Throwable ignored){}
     }

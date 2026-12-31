@@ -12,10 +12,10 @@ public class Skills {
         "iraklis","michael","math","kurt","tanaka","nuke","ness","aki","james","masachika","bin"};
     /** Unique nuevas SIN efectos todavia: registro, item, textura y descripcion placeholder.
         Izan pondra que hacen en las notas del espacio narutsaka-tensura. */
-    public static final String[] EMPTY_UNIQUE={"gremmi","hiori","juhgram","kuni","miki","murasakibara","natsuki",
+    public static final String[] EMPTY_UNIQUE={"gremmi","hiori","juhgram","miki","murasakibara","natsuki",
         "roger","shade","sugaru","wolfgang","zack","santiago"}; // santiago: Unique vacia (Soul Commander va aparte)
     /** Unique de las notas del espacio, con efectos. */
-    public static final String[] NOTE_UNIQUE={"ace","ari","drew","grate"};
+    public static final String[] NOTE_UNIQUE={"ace","ari","drew","grate","kuni"};
     /** Ultimate nuevas SIN efectos todavia. */
     public static final String[] EMPTY_ULTIMATE={"izan","kumoko","orochi"};
     /** Todas las Unique (para items/comandos). */
@@ -72,6 +72,7 @@ public class Skills {
         reg("ari",1,true,5000,400);
         reg("drew",2,true,5000,300,500);
         reg("grate",1,true,5000,800);
+        reg("kuni",3,false,5000,400,500,800); // virus: corrosivo/veneno/letal (1.6.12, en pool natural)
         // Soul Commander de Santiago/Aquarius v0.3.7, unique propia aparte
         // (santiago vuelve a Unique vacia). 6 modos Possess/Rewrite/Takeover/
         // Suggestion/Purifying Touch/Convert. Costes de Santiago intactos

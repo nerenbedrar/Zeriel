@@ -1258,3 +1258,31 @@ for _dest,_data in _SOUL_ASSETS.items():
     os.makedirs(os.path.dirname(_dest),exist_ok=True)
     open(_dest,'wb').write(_b64.b64decode(_data))
 print('Soul Commander assets escritos:',len(_SOUL_ASSETS))
+
+# 1.6.12: texturas detalladas forma angelica (alas blancas/doradas, cuernos
+# marrones, halo dorado) y Alcmion (alas negras, manzana dorada, cuernos ciervo)
+def _png64(path, pixel):
+    raw=b""
+    for y in range(64):
+        raw+=b"\x00"+b"".join(bytes(pixel(x,y)) for x in range(64))
+    def chunk(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
+    data=(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",64,64,8,6,0,0,0))
+          +chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+    os.makedirs(os.path.dirname(path),exist_ok=True)
+    open(path,"wb").write(data)
+def _angelic(x,y):
+    if y<16: return (255,215,0,255) if (x+y)%3 else (255,240,160,255)
+    if y<32:
+        base=[(255,255,255),(255,236,170),(210,220,235)][(x//4)%3]
+        s=1-((y-16)/40); return tuple(int(v*s) for v in base)+(255,)
+    if y<48: return (139,90,43,255) if y%4 else (101,67,33,255)
+    return (0,0,0,0)
+def _alcmion(x,y):
+    if x>=32 and y<16: return (255,200,0,255) if (x+y)%4 else (255,230,120,255)
+    if x>=32 and y<24: return (60,180,60,255)
+    if 16<=y<32: return [(20,20,28),(45,45,60),(8,8,12)][(x//4)%3]+(255,)
+    if 32<=y<48: return (139,90,43,255) if y%4 else (101,67,33,255)
+    return (0,0,0,0)
+_png64("src/main/resources/assets/narutsaka_tensura/textures/entity/angelic_form.png",_angelic)
+_png64("src/main/resources/assets/narutsaka_tensura/textures/entity/alcmion_form.png",_alcmion)
+print('Texturas angelica/Alcmion 1.6.12 escritas')

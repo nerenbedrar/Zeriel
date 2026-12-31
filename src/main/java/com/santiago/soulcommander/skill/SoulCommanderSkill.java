@@ -128,6 +128,9 @@ public class SoulCommanderSkill extends Skill {
         if (mode == MODE_PURIFYING_TOUCH) {
             instance.setCoolDown(SoulConfig.PURIFYING_TOUCH_COOLDOWN_SECONDS.get(), mode);
         }
-        instance.addMasteryPoint(player);
+        // Convert gave no Mastery (Izan, 2026-12-31): give an explicit
+        // mastery point on every successful Convert, like other modes.
+        if (mode == MODE_CONVERT) instance.addMasteryPoint(player, 1.0);
+        else instance.addMasteryPoint(player);
     }
 }

@@ -43,6 +43,7 @@ public final class SoulClient {
     private SoulClient() {}
 
     private static final Set<UUID> ANGELIC = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> ALCMION = ConcurrentHashMap.newKeySet();
     /** Host entity id while possessing or in takeover; -1 = own camera. */
     private static volatile int possessHostId = -1;
     /** True only in coexistence Possess; Takeover looks freely. */
@@ -159,11 +160,17 @@ public final class SoulClient {
         else ANGELIC.remove(payload.player());
     }
 
+    public static void onAlcmionSync(SoulPayloads.AlcmionSync payload) {
+        if (payload.alcmion()) ALCMION.add(payload.player());
+        else ALCMION.remove(payload.player());
+    }
+
     private static void onAddLayers(EntityRenderersEvent.AddLayers event) {
         for (var skin : event.getSkins()) {
             PlayerRenderer renderer = event.getSkin(skin);
             if (renderer != null) {
                 renderer.addLayer(new AngelicLayer(renderer));
+                renderer.addLayer(new AlcmionLayer(renderer));
             }
         }
     }
@@ -180,14 +187,18 @@ public final class SoulClient {
                     CubeListBuilder.create().texOffs(0, 0).addBox(-1, -1, 0, 2, 2, 1),
                     PartPose.offset(x, -6 + y, 4));
         }
-        // Wings: three feather slabs per side, angled up/out from the back halo.
+        // Wings (1.6.12 rework, Izan photo: small, lopsided, behind
+        // head/shoulder): much bigger, mirrored boxes extending OUT
+        // from each shoulder blade on the back (z=4), five feather
+        // slabs per side fanning up/out symmetrically.
         for (int side = -1; side <= 1; side += 2) {
-            for (int f = 0; f < 3; f++) {
+            for (int f = 0; f < 5; f++) {
+                float len = 30 - f * 4;
                 root.addOrReplaceChild("wing_" + side + "_" + f,
                         CubeListBuilder.create().texOffs(0, 16)
-                                .addBox(0, 0, 0, 14 - f * 3, 3, 1),
-                        PartPose.offsetAndRotation(side * 3, -12 + f * 4, 4,
-                                0, side * -0.5f, side * (0.55f - f * 0.22f)));
+                                .addBox(side < 0 ? -len : 0, 0, 0, len, 4, 1),
+                        PartPose.offsetAndRotation(side * 2, -14 + f * 3, 4,
+                                0, side * -0.35f, side * (0.75f - f * 0.18f)));
             }
         }
         // Deer-like antlers (Santiago, 2026-12-28): a main beam sweeping
@@ -223,6 +234,64 @@ public final class SoulClient {
         return LayerDefinition.create(mesh, 64, 64).bakeRoot();
     }
 
+    private static final ResourceLocation ALCMION_TEXTURE = ResourceLocation.fromNamespaceAndPath(
+            SoulCommanderMod.MODID, "textures/entity/alcmion_form.png");
+
+    /** Alcmion: big black wings, golden apple between them, deer horns. */
+    private static ModelPart buildAlcmionPart() {
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition root = mesh.getRoot();
+        for (int side = -1; side <= 1; side += 2) {
+            for (int f = 0; f < 5; f++) {
+                float len = 28 - f * 4;
+                root.addOrReplaceChild("awing_" + side + "_" + f,
+                        CubeListBuilder.create().texOffs(0, 16)
+                                .addBox(side < 0 ? -len : 0, 0, 0, len, 4, 1),
+                        PartPose.offsetAndRotation(side * 2, -14 + f * 3, 4,
+                                0, side * -0.35f, side * (0.7f - f * 0.18f)));
+            }
+            // Deer horns: beam + tines, mirrored.
+            String s = side < 0 ? "l" : "r";
+            float bx = side < 0 ? -4 : 2;
+            root.addOrReplaceChild("ahorn_" + s + "_beam",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 2, 8, 2),
+                    PartPose.offsetAndRotation(bx, -32, 0, 0, 0, side * -0.5f));
+            root.addOrReplaceChild("ahorn_" + s + "_tine1",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 1, 5, 1),
+                    PartPose.offsetAndRotation(bx + side * 2, -37, 0, 0, 0, side * 0.4f));
+            root.addOrReplaceChild("ahorn_" + s + "_tine2",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(0, 0, 0, 1, 4, 1),
+                    PartPose.offsetAndRotation(bx + side * 4, -40, 0, 0, 0, side * 0.15f));
+        }
+        // Golden apple in the middle of the back, between the wings.
+        root.addOrReplaceChild("golden_apple",
+                CubeListBuilder.create().texOffs(32, 0).addBox(-3, -3, 0, 6, 6, 2),
+                PartPose.offset(0, -10, 5));
+        root.addOrReplaceChild("apple_leaf",
+                CubeListBuilder.create().texOffs(32, 16).addBox(-1, -6, 0, 3, 2, 1),
+                PartPose.offset(0, -10, 5));
+        return LayerDefinition.create(mesh, 64, 64).bakeRoot();
+    }
+
+    static final class AlcmionLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
+        private final ModelPart part = buildAlcmionPart();
+        AlcmionLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent) {
+            super(parent);
+        }
+        @Override
+        public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
+                           AbstractClientPlayer player, float limbSwing, float limbSwingAmount,
+                           float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
+            if (!ALCMION.contains(player.getUUID()) || player.isInvisible()) return;
+            VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(ALCMION_TEXTURE));
+            poseStack.pushPose();
+            getParentModel().body.translateAndRotate(poseStack);
+            part.render(poseStack, consumer, 15728880,
+                    LivingEntityRenderer.getOverlayCoords(player, 0));
+            poseStack.popPose();
+        }
+    }
+
     static final class AngelicLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
         private final ModelPart part = buildPart();
 
@@ -238,7 +307,8 @@ public final class SoulClient {
             VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
             poseStack.pushPose();
             getParentModel().body.translateAndRotate(poseStack);
-            part.render(poseStack, consumer, packedLight,
+            // Fullbright: the angelic form glows (Izan, 1.6.12).
+            part.render(poseStack, consumer, 15728880,
                     LivingEntityRenderer.getOverlayCoords(player, 0));
             poseStack.popPose();
         }

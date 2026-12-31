@@ -64,6 +64,7 @@ public class NarutsakaSkill extends Skill {
             case "ari" -> 10;                          // crear insectos: 0,5s (nota 21, menor cooldown)
             case "drew" -> mode==1?60:300;
             case "grate" -> 300;
+            case "kuni" -> mode==3?600:200; // virus letal 30s, resto 10s
             case "kuro_ultimate" -> mode==1?300:100;
             case "zeriel" -> switch(mode){case 1->660;case 4->1200;case 5->200;default->60;}; // rayo 33s
             default -> Skills.EMPTY.contains(id)?0:60;

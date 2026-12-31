@@ -70,6 +70,7 @@ public class Behaviors {
     static final Map<UUID,Long> radioactiveUntil=new HashMap<>();     // Ultimate Kuro Set2
     static final Map<UUID,List<ItemStack>> drewQueue=new HashMap<>(); // Drew: cola de nutrientes
     static final Map<UUID,List<String>> nullificationsGranted=new HashMap<>(); // Ultimate Kuro toggle
+    static final Map<UUID,UUID> kuniLethal=new HashMap<>(); // Kuni: infectado -> dueño (virus letal)
 
     public static void toggle(NarutsakaSkill s,ManasSkillInstance i,LivingEntity e,boolean on){
         String key=e.getUUID()+":"+s.id;
@@ -85,7 +86,9 @@ public class Behaviors {
                     net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
             case "bin" -> { applyBinArmor(e,on);
                 NarutsakaSkill.msg(e,on?"Bin: piel-armadura +60 (sin armadura puesta)":"Bin: piel-armadura desactivada"); }
-            case "iraklis" -> { setFlight(e,on); attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",on?30:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
+            case "iraklis" -> { setFlight(e,on);
+                if(e instanceof ServerPlayer sp) com.santiago.soulcommander.server.SoulManager.syncAlcmion(sp);
+                attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,"iraklis_armor",on?30:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE);
                 attr(e,net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS,"iraklis_tough",on?15:0,net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE); }
             case "ace" -> NarutsakaSkill.msg(e,on?"Ace: la comida que sostengas se cocina sola":"Ace: cocina automatica apagada");
             case "ari" -> { if(on) tameInsects(e);
@@ -161,6 +164,7 @@ public class Behaviors {
             case "zeriel" -> { zerielPassive(e); if(on) zerielCreative(e,true); }
             default -> {}
         }
+        if(s.id.equals("kuni")) tickKuniLethal(e);
         // marcas Nuke
         if(s.id.equals("nuke")) checkNuke(e);
         if(s.id.equals("iraklis")&&cerberoUntil.getOrDefault(e.getUUID(),0L)<e.level().getGameTime()
@@ -454,6 +458,7 @@ public class Behaviors {
                     NarutsakaSkill.msg(e,"Grate: disparo colateral ("+(int)dmg+" de dano, te cuesta "+(int)self+" de vida)");
                 } else { effect[0]=false; NarutsakaSkill.msg(e,"Grate: apunta a un enemigo"); }
             }
+            case "kuni" -> effect[0]=kuniVirus(e,t,mode);
             case "zeriel" -> effect[0]=zerielMode(e,t,mode);
             case "kuro_ultimate" -> {
                 if(mode==1){ int n=pacifyHostiles(e);
@@ -470,6 +475,59 @@ public class Behaviors {
             double cost=s.getMagiculeCost(e,i,mode-1);
             if(cost>0) EnergyHelper.gainMagicule(e,cost,EnergyHelper.GainType.NONE);
         }
+    }
+    /** Kuni (1.6.12, Izan): 3 virus. 1 Corrosivo: corroe bloques en
+     *  5x5x5 alrededor del bloque apuntado (no bedrock/irrompibles).
+     *  2 Veneno: veneno II 10s al objetivo y cercanos. 3 Letal: infecta
+     *  al objetivo; cada segundo pierde 540 de magiculas MAXIMAS hasta
+     *  llegar a 0, y entonces muere. */
+    static boolean kuniVirus(LivingEntity e,LivingEntity t,int mode){
+        if(mode==1){
+            var pos=NarutsakaSkill.blockTarget(e,20).getBlockPos();
+            int n=0;
+            for(int x=-2;x<=2;x++)for(int y=-2;y<=2;y++)for(int z=-2;z<=2;z++){
+                var bp=pos.offset(x,y,z); var st=e.level().getBlockState(bp);
+                if(st.isAir()||st.getDestroySpeed(e.level(),bp)<0) continue;
+                e.level().destroyBlock(bp,false,e); n++;
+            }
+            particles(e,ParticleTypes.ITEM_SLIME,80,2);
+            NarutsakaSkill.msg(e,"Kuni: virus corrosivo, "+n+" bloques corroídos");
+            return n>0;
+        }
+        if(t==null){ NarutsakaSkill.msg(e,"Kuni: apunta a un enemigo"); return false; }
+        if(mode==2){
+            t.addEffect(new MobEffectInstance(MobEffects.POISON,200,1));
+            NarutsakaSkill.around(t,4).forEach(x->x.addEffect(new MobEffectInstance(MobEffects.POISON,200,1)));
+            particles(t,ParticleTypes.ITEM_SLIME,60,1);
+            NarutsakaSkill.msg(e,"Kuni: virus venenoso sobre "+t.getName().getString()+" y cercanos");
+            return true;
+        }
+        kuniLethal.put(t.getUUID(),e.getUUID());
+        t.setGlowingTag(true);
+        particles(t,ParticleTypes.ITEM_SLIME,80,1);
+        NarutsakaSkill.msg(e,"Kuni: virus letal en "+t.getName().getString()
+            +": -540 magiculas maximas/s hasta 0");
+        return true;
+    }
+    static void tickKuniLethal(LivingEntity owner){
+        kuniLethal.entrySet().removeIf(en->{
+            if(!en.getValue().equals(owner.getUUID())) return false;
+            Entity x=((ServerLevel)owner.level()).getEntity(en.getKey());
+            if(!(x instanceof LivingEntity le)||!le.isAlive()) return true;
+            double max=EnergyHelper.getMaxMagicule(le);
+            double next=Math.max(0,max-540);
+            EnergyHelper.setMaxMagicule(le,next);
+            var ex=io.github.manasmods.tensura.storage.TensuraStorages.getExistenceFrom(le);
+            if(ex!=null&&ex.getMagicule()>next){ ex.setMagicule(next); ex.markDirty(); }
+            particles(le,ParticleTypes.ITEM_SLIME,20,0.6);
+            if(next<=0){
+                le.hurt(owner.damageSources().magic(),Float.MAX_VALUE/4);
+                if(le.isAlive()) le.kill();
+                NarutsakaSkill.msg(owner,"Kuni: virus letal completo, "+le.getName().getString()+" sin magiculas");
+                return true;
+            }
+            return false;
+        });
     }
     /** Masachika Brainhair: controla al objetivo. Un jefe solo si su EP es
         como maximo 1,5 veces el tuyo. Varios controlados a la vez: no pueden

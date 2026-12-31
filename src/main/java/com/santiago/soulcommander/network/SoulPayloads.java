@@ -27,6 +27,16 @@ public final class SoulPayloads {
         }
     }
 
+    /** Syncs Alcmion black wings/golden apple/deer horns visibility. */
+    public record AlcmionSync(UUID player, boolean alcmion) implements CustomPacketPayload {
+        public static final Type<AlcmionSync> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(SoulCommanderMod.MODID, "alcmion_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AlcmionSync> CODEC =
+                StreamCodec.composite(UUIDUtil.STREAM_CODEC, AlcmionSync::player,
+                        ByteBufCodecs.BOOL, AlcmionSync::alcmion, AlcmionSync::new);
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     /**
      * Client -> server: shift + hold skill key + mouse wheel changes the
      * selected Convert amount by this many 1,000 steps (Santiago,

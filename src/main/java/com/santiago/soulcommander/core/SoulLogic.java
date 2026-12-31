@@ -147,6 +147,16 @@ public final class SoulLogic {
      * Soul Commander itself is mastered. Without Mastery, Unique
      * skills are not granted (other skill types are unaffected).
      */
+    /**
+     * Purifying Touch absorb gate (Izan, 2026-12-31 23:42, 1.6.12):
+     * absorbs only if the creature is at least 25% weaker in EP
+     * (target total EP <= 75% of wielder total EP; 100 vs 75 absorbs).
+     * Above 75% it does not absorb: massive spiritual damage instead.
+     */
+    public static boolean purifyAbsorbs(double targetTotalEp, double wielderTotalEp) {
+        return wielderTotalEp > 0 && targetTotalEp <= wielderTotalEp * 0.75;
+    }
+
     public static boolean purifyCanGrantUnique(String skillType, boolean soulCommanderMastered) {
         return !"UNIQUE".equals(skillType) || soulCommanderMastered;
     }

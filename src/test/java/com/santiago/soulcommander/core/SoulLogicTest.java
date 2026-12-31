@@ -219,4 +219,11 @@ class SoulLogicTest {
         assertTrue(SoulLogic.purifyCanGrantUnique("ULTIMATE", false));
         assertTrue(SoulLogic.purifyCanGrantUnique("EXTRA", false));
     }
+
+    @Test void purifyAbsorbsOnly25PercentWeaker() {
+        assertTrue(SoulLogic.purifyAbsorbs(75, 100));
+        assertTrue(SoulLogic.purifyAbsorbs(10, 100));
+        assertFalse(SoulLogic.purifyAbsorbs(76, 100));
+        assertFalse(SoulLogic.purifyAbsorbs(100, 100));
+    }
 }
