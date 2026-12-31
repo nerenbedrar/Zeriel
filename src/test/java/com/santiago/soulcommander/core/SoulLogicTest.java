@@ -212,4 +212,11 @@ class SoulLogicTest {
         assertFalse(SoulLogic.takeoverEpAllowed(900, 1000));
         assertFalse(SoulLogic.takeoverEpAllowed(0, 0));
     }
+
+    @Test void purifyUniqueNeedsMastery() {
+        assertFalse(SoulLogic.purifyCanGrantUnique("UNIQUE", false));
+        assertTrue(SoulLogic.purifyCanGrantUnique("UNIQUE", true));
+        assertTrue(SoulLogic.purifyCanGrantUnique("ULTIMATE", false));
+        assertTrue(SoulLogic.purifyCanGrantUnique("EXTRA", false));
+    }
 }

@@ -142,6 +142,16 @@ public final class SoulLogic {
     }
 
     /**
+     * Purifying Touch Unique gate (Izan, 2026-12-31 23:41, 1.6.12):
+     * Unique skills are only gained through Purifying Touch once
+     * Soul Commander itself is mastered. Without Mastery, Unique
+     * skills are not granted (other skill types are unaffected).
+     */
+    public static boolean purifyCanGrantUnique(String skillType, boolean soulCommanderMastered) {
+        return !"UNIQUE".equals(skillType) || soulCommanderMastered;
+    }
+
+    /**
      * Suggestion on a player (Santiago, 2026-12-28): a player has no AI
      * to retarget, so passive is enforced by blocking the suggested
      * player's attacks, neutral is normal control, and aggressive is a

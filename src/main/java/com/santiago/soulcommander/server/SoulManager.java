@@ -1474,6 +1474,10 @@ public final class SoulManager {
         int[] transfer = transferPurifiedSkills(player, majin);
         int granted = transfer[0];
         int stolen = transfer[1];
+        if (transfer.length > 2 && transfer[2] > 0) {
+            msg(player, "tensura_soul_commander.message.purify_unique_needs_mastery",
+                    transfer[2]);
+        }
         // Absorb as raw holy power: aura scaled by EP.
         IExistence self = existence(player);
         double auraGain = SoulLogic.auraGainFromPurification(ep, SoulConfig.PURIFY_AURA_RATIO.get());
@@ -1521,9 +1525,22 @@ public final class SoulManager {
         }
         int granted = 0;
         int stolen = 0;
+        int skippedUniques = 0;
+        boolean mastered = false;
+        try {
+            mastered = SkillAPI.getSkillsFrom(wielder)
+                    .getSkill(SoulCommanderMod.SOUL_COMMANDER.get())
+                    .map(ManasSkillInstance::isMastered).orElse(false);
+        } catch (Throwable ignored) {}
         for (ManasSkillInstance instance : skills) {
             ManasSkill skill = instance.getSkill();
             if (skill == SoulCommanderMod.SOUL_COMMANDER.get()) continue;
+            // Unique only with Soul Commander mastered (Izan 23:41).
+            String type = skill instanceof Skill ts ? ts.getType().name() : null;
+            if (!SoulLogic.purifyCanGrantUnique(type, mastered)) {
+                skippedUniques++;
+                continue;
+            }
             boolean ultimate = skill instanceof Skill tensuraSkill
                     && SoulLogic.purifyStealsSkill(tensuraSkill.getType().name());
             double mastery = instance.getMastery();
@@ -1544,7 +1561,7 @@ public final class SoulManager {
                         instance.getSkillId(), t);
             }
         }
-        return new int[]{granted, stolen};
+        return new int[]{granted, stolen, skippedUniques};
     }
 
     /** Race already grants innate creative flight (daemon line etc.). */
