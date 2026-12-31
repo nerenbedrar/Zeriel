@@ -1542,7 +1542,7 @@ public final class SoulManager {
         try {
             mastered = SkillAPI.getSkillsFrom(wielder)
                     .getSkill(SoulCommanderMod.SOUL_COMMANDER.get())
-                    .map(ManasSkillInstance::isMastered).orElse(false);
+                    .map(i -> i.isMastered(player)).orElse(false);
         } catch (Throwable ignored) {}
         for (ManasSkillInstance instance : skills) {
             ManasSkill skill = instance.getSkill();
@@ -1692,7 +1692,7 @@ public final class SoulManager {
             try {
                 mastered = SkillAPI.getSkillsFrom(dying)
                         .getSkill(SoulCommanderMod.SOUL_COMMANDER.get())
-                        .map(ManasSkillInstance::isMastered).orElse(false);
+                        .map(i -> i.isMastered(player)).orElse(false);
             } catch (Throwable ignored) {}
             if (mastered) {
                 event.setCanceled(true);
