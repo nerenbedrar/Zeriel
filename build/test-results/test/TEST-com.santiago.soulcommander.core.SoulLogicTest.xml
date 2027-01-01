@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.santiago.soulcommander.core.SoulLogicTest" tests="24" skipped="0" failures="0" errors="0" timestamp="2027-01-01T21:13:18.162Z" hostname="runnervmtxfie" time="0.031">
+  <properties/>
+  <testcase name="modeCycle()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.016"/>
+  <testcase name="takeoverNeedsBelowHalfEp()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="takeoverStatsInheritedUncapped()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="purifyStealsOnlyUltimate()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="purifyAbsorbsOnly25PercentWeaker()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="takeoverGate()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="healthFractionPreserved()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="convertOnlyOutsidePossession()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="purifiableMajinChaosNotVanillaSkeleton()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="purifyUniqueNeedsMastery()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="angelicThresholdStrict()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="leonCromwellAllowlistedMajin()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="rewriteSleepEffectTicksAndGate()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="auraNeverPassesCap()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="rewriteNeverExpels()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="onlyRealResistancesCopied()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="holyRepeatOnlyAfterAngelic()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="conversionCaps()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="possessThresholdsByEpBand()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="convertAmountWheel()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="suggestionPassiveBlocksPlayerAttacks()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.001"/>
+  <testcase name="auraGainScales()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="suggestionCyclePassiveNeutralAggressive()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <testcase name="magnetOnlyWeaker()" classname="com.santiago.soulcommander.core.SoulLogicTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
