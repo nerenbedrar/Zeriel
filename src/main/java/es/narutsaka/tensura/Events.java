@@ -11,6 +11,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
 import net.neoforged.neoforge.event.entity.living.*;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -94,6 +95,25 @@ public class Events {
             }
         }
     }
+
+    /** Activa toggles poseidos: all=todas, defensas=solo anulaciones/resistencias
+        (si alguna esta apagada enciende todas, si no apaga todas), skill=una sola. */
+    static int toggleCmd(Player p,String skill,boolean defensas){
+        var list=new java.util.ArrayList<>(SkillAPI.getSkillsFrom(p).getLearnedSkills());
+        list.removeIf(i->!i.canBeToggled(p));
+        if(defensas) list.removeIf(i->{ String path=i.getSkillId()==null?"":i.getSkillId().getPath();
+            return !(path.contains("nullification")||path.contains("resistance")); });
+        if(skill!=null) list.removeIf(i->i.getSkillId()==null
+            ||!(i.getSkillId().getPath().equals(skill)||i.getSkillId().toString().equals(skill)));
+        if(list.isEmpty()){ NarutsakaSkill.msg(p,"Sin skills con toggle para eso"); return 0; }
+        boolean turnOn=!defensas||list.stream().anyMatch(i->!i.isToggled());
+        int n=0;
+        for(var i:list){ if(i.isToggled()!=turnOn){ i.setToggled(turnOn);
+            try{ if(turnOn) i.onToggleOn(p); else i.onToggleOff(p); }catch(Throwable ignored){}
+            n++; } }
+        NarutsakaSkill.msg(p,(turnOn?"Toggles activados: ":"Toggles desactivados: ")+n+"/"+list.size());
+        return n;
+    }
     public static void register(){
         // Math fiable: comando /mathuse <resultado> (el chat !math sigue como respaldo)
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent ev)->{
@@ -101,6 +121,14 @@ public class Events {
                 .then(Commands.argument("resultado",IntegerArgumentType.integer())
                     .executes(ctx->{ Behaviors.mathAnswerCheck(ctx.getSource().getPlayerOrException(),
                         String.valueOf(IntegerArgumentType.getInteger(ctx,"resultado"))); return 1; })));
+            // Comandos toggle (Izan 2027-01-01, con Aquarius): /toggleskill all,
+            // /toggleskill <skill> y /toggleskill defensas (anulaciones+resistencias).
+            ev.getDispatcher().register(Commands.literal("toggleskill")
+                .then(Commands.literal("all").executes(ctx->toggleCmd(ctx.getSource().getPlayerOrException(),null,false)))
+                .then(Commands.literal("defensas").executes(ctx->toggleCmd(ctx.getSource().getPlayerOrException(),null,true)))
+                .then(Commands.argument("skill",StringArgumentType.word())
+                    .executes(ctx->toggleCmd(ctx.getSource().getPlayerOrException(),
+                        StringArgumentType.getString(ctx,"skill"),false))));
         });
         // Kurt espinas X + Tsuki adaptación 1% por golpe + Bin shield espinas
         NeoForge.EVENT_BUS.addListener((LivingDamageEvent.Post ev)->{
@@ -178,9 +206,7 @@ public class Events {
                         int n=Math.max(counter.getPersistentData().getInt("narutsaka_spider_fists"),
                             counter.getPersistentData().getInt("narutsaka_giant_ant_fists"))+1;
                         counter.getPersistentData().putInt("narutsaka_spider_fists",n);
-                        NarutsakaSkill.msg(counter,"Aranas a punos: "+n+"/15 (evolucion Cucaracha)");
-                    } else if(killer!=null){
-                        NarutsakaSkill.msg(killer,"Arana muerta, pero no cuenta: tiene que ser a punos, con la mano principal vacia");
+                        // Silencio al matar aranas (1.6.13): contador y logica iguales, sin texto.
                     }
                 }
                 if(killer!=null){

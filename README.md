@@ -12,6 +12,10 @@ TensuraRace, EvolutionRequirement, getMagiculeCost y EnergyHelper.
    Chosen One activado).
 3. Razas base en el selector: Kuro, Orochi y Arana. El resto son evoluciones.
 
+## 1.6.13
+- Comandos toggle: `/toggleskill all` activa todas tus skills con toggle, `/toggleskill <skill>` activa una sola y `/toggleskill defensas` toggelea solo anulaciones y resistencias.
+- Silencio total al matar aranas, siendo Kuro y no siendo Kuro: eliminados los dos mensajes de chat del contador de evolucion Kuro (aranas a punos). Sin texto sustituto ni actionbar. El contador `narutsaka_spider_fists` y toda la logica de evolucion quedan exactamente igual.
+
 ## Contenido 1.5.0 (fusion Soul Commander + Narutsaka Tensura)
 - Soul Commander de Santiago integrado como la Unique "santiago" (antes vacia),
   un solo mod/jar para el mismo modpack. 6 modos: Possess (como Possession del
